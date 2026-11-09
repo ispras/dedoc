@@ -1,5 +1,7 @@
-from abc import ABCMeta
+from abc import ABCMeta, abstractmethod
 from typing import Self
+
+from tdm import TalismanDocument
 
 from dedoc_future.abstract import ImmutableBaseModel
 from dedoc_future.abstract.modules.abstract import AbstractModule
@@ -11,7 +13,7 @@ class MergeModule(AbstractModule, metaclass=ABCMeta):
         return self
 
     @classmethod
-    def is_available(cls) -> bool:
+    def is_available(cls, strict: bool) -> bool:
         return True
 
     @classmethod
@@ -23,3 +25,13 @@ class MergeModule(AbstractModule, metaclass=ABCMeta):
 
     def children(self) -> dict[str, AbstractModule]:
         return {}
+
+    def resolve_static(self, config: ImmutableBaseModel) -> tuple[str, ...]:
+        return (self.instance_id,)
+
+    def resolve(self, document: TalismanDocument, config: ImmutableBaseModel) -> tuple[AbstractModule, ...]:
+        return (self,)
+
+    @abstractmethod
+    def merge(self, documents: tuple[TalismanDocument, ...], config: ImmutableBaseModel) -> TalismanDocument:
+        ...

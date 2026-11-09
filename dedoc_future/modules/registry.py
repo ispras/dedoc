@@ -16,6 +16,5 @@ class ModuleRegistry:
             raise ConfigError(f"Module not found: {name}")
         return self._name2module[name]
 
-    @property
-    def available_modules(self) -> tuple[str, ...]:
-        return tuple(k for k, v in self._name2module.items() if v.is_available())
+    def available_modules(self, strict: bool) -> tuple[str, ...]:
+        return tuple(k for k, v in self._name2module.items() if v.is_available(strict=strict))

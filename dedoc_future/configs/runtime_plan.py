@@ -1,43 +1,70 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
+from networkx import DiGraph
 from tdm import TalismanDocument
 
-from dedoc_future.abstract.modules import AbstractModule, MergeModule
-from dedoc_future.errors.config import ConfigError
-from dedoc_future.execution.document_state import DocumentState, StepId
-from dedoc_future.execution.task import SplitId
+from dedoc_future.abstract import ImmutableBaseModel
+from dedoc_future.abstract.modules import AbstractModule
+from dedoc_future.configs.runtime import RuntimeConfig
 
 
-@dataclass
+@dataclass(frozen=True)
+class ResolvedStep:
+    module: AbstractModule
+    params: ImmutableBaseModel
+
+
 class RuntimePlan:
-    steps: dict[StepId, AbstractModule]
-    edges: dict[StepId, list[StepId]]
-    initial_front: list[StepId]
-    fallbacks: dict[StepId, StepId] = field(default_factory=dict)
+    def __init__(self, graph: DiGraph, modules: dict[str, AbstractModule], runtime_config: RuntimeConfig):
+        self._graph = graph
+        self._modules = modules  # instance_id -> module
+        self._config = runtime_config
+        self._completed: set[str] = set()
+        self._failed: set[str] = set()
+        self._in_progress: set[str] = set()
 
-    def successors(self, step: StepId) -> list[StepId]:
-        return self.edges.get(step, [])
+    def ready_steps(self, document: TalismanDocument) -> tuple[ResolvedStep, ...]:
+        result: list[ResolvedStep] = []
 
-    def predecessors(self, step: StepId) -> list[StepId]:
-        return [s for s, succ in self.edges.items() if step in succ]
+        for iid, module in self._modules.items():
+            if iid in self._completed or iid in self._failed:
+                continue
+            if not self._blockers_done(iid):
+                continue
 
-    def is_ready(self, step: StepId, state: DocumentState) -> bool:
-        return all(self._step_done(p, state) for p in self.predecessors(step))
+            chain = module.resolve(document, self._config.get_for(module))
+            if not chain:
+                continue
 
-    def _step_done(self, step: StepId, state: DocumentState) -> bool:
-        return step in state.completed_steps
+            for i, submodule in enumerate(chain):
+                result.append(ResolvedStep(module=submodule, params=self._config.get_for(submodule)))
 
-    def merge_for(self, split_id: SplitId) -> StepId:
-        for sid, m in self.steps.items():
-            if isinstance(m, MergeModule) and m.name == f"merge:{split_id}":
-                return sid
-        raise ConfigError(f"no MergeModule for split {split_id}")
+        return tuple(result)
 
-    def build_container(self, step: StepId, source: TalismanDocument) -> TalismanDocument:
-        return self.steps[step].container.build(source)
+    def _blockers_done(self, iid: str) -> bool:
+        module = self._modules[iid]
+        return all(b in self._completed for b in (module.blockers or ()))
 
-    def step_for_module(self, module_name: str) -> StepId:
-        for sid, m in self.steps.items():
-            if m.name == module_name:
-                return sid
-        raise ConfigError(f"module not in plan: {module_name}")
+    def mark_started(self, iid: str) -> None:
+        self._in_progress.add(iid)
+
+    def mark_completed(self, iid: str) -> None:
+        self._in_progress.discard(iid)
+        self._completed.add(iid)
+
+    def mark_failed(self, iid: str) -> None:
+        self._in_progress.discard(iid)
+        self._failed.add(iid)
+
+    @property
+    def is_finished(self) -> bool:
+        return all(iid in self._completed or iid in self._failed for iid in self._modules)
+
+    @property
+    def has_failed(self) -> bool:
+        return bool(self._failed)
+
+    def pending_blocked(self) -> list[str]:
+        return [
+            iid for iid in self._modules if iid not in self._completed and iid not in self._failed and not self._blockers_done(iid)
+        ]
