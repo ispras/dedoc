@@ -1,27 +1,54 @@
 from pathlib import Path
 from unittest import TestCase
 
-from dedoc_future.configs.pdf_base import PdfBaseConfig
-from dedoc_future.datamodel.metadata.page import PageMetadata
-from dedoc_future.datamodel.nodes.file import FileNode
-from dedoc_future.datamodel.nodes.page import PageNode, PageNodeWrapper
-from dedoc_future.processors.parsing.pdf.render.poppler_render import PopplerRender
+import numpy as np
+from dedoc_future_tests.utils import file_node, page_doc, page_with_image
+
+from dedoc_future.abstract import ImmutableBaseModel
+from dedoc_future.datamodel.node_links.page_image import PageOriginalImageNodeLink
+from dedoc_future.helpers.page_image import page_image_node
 
 
 class TestPopplerRender(TestCase):
     def setUp(self) -> None:
         self.data_path = Path(__file__).parent.parent.parent.parent.parent.parent.parent.resolve() / "tests" / "data"
+        self._refs = []
+        from dedoc_future.processors.parsing.pdf.render.poppler_render import PopplerRender
+
         self.processor = PopplerRender()
+
+    def tearDown(self) -> None:
+        for ref in self._refs:
+            ref.release()
+        self._refs.clear()
 
     def test_multipage(self) -> None:
         file_path = self.data_path / "pdf_with_text_layer" / "multipage.pdf"
-        file_node = FileNode(str(file_path))
-        page_nodes = [PageNode(metadata=PageMetadata(file_ref=file_node, number=i)) for i in range(5)]
-        result = self.processor.process(page_nodes, PdfBaseConfig())
+        file = file_node(str(file_path))
+        doc, pages = page_doc(file, numbers=range(5))
+        result = self.processor.process(doc, ImmutableBaseModel())
 
-        self.assertEqual(len(page_nodes), len(result.changed_nodes))
-        for node in result.changed_nodes:
-            node = PageNodeWrapper.wrap(node)
-            self.assertIsNotNone(node.image)
-            self.assertIsNotNone(node.orig_image)
-            self.assertEqual((2339, 1654, 3), node.orig_image.shape)
+        self.assertEqual(len(pages), len(result.new_blobs))
+        self._refs.extend(result.new_blobs.values())
+
+        for page in pages:
+            image_node = page_image_node(result.doc, page)
+            self.assertIsNotNone(image_node, f"page {page.metadata.number} is not rendered")
+            self.assertIsNotNone(page_image_node(result.doc, page, PageOriginalImageNodeLink), f"page {page.metadata.number} has no original image")
+            # the image is a structure child of the page
+            self.assertEqual(image_node.id, result.doc.child_nodes(page.id)[0].id)
+
+            image = image_node.blob_ref().materialize()
+            self.assertEqual((2339, 1654, 3), image.shape)
+            self.assertEqual("uint8", image.dtype.name)
+
+    def test_rendered_pages_are_skipped(self) -> None:
+        file_path = self.data_path / "pdf_with_text_layer" / "multipage.pdf"
+        file = file_node(str(file_path))
+        doc, page, image_node = page_with_image(file, np.zeros((10, 10, 3), dtype="uint8"))
+        self._refs.append(image_node.blob_ref())
+
+        self.assertFalse(self.processor.can_process(doc, ImmutableBaseModel()))
+        result = self.processor.process(doc, ImmutableBaseModel())
+        self.assertIs(result.doc, doc)
+        self.assertEqual({}, result.new_blobs)

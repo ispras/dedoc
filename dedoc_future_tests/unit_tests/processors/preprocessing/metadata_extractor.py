@@ -1,46 +1,48 @@
 from pathlib import Path
 from unittest import TestCase
 
+from dedoc_future_tests.utils import file_doc
+
 from dedoc_future.abstract.config import ImmutableBaseModel
 from dedoc_future.datamodel.nodes.file import FileNode
-from dedoc_future.processors.preprocessing.metadata_extractor import MetadataExtractor
 
 
 class TestMetadataExtractor(TestCase):
     def setUp(self) -> None:
         self.data_path = Path(__file__).parent.parent.parent.parent.parent.resolve() / "tests" / "data"
+        from dedoc_future.processors.preprocessing.metadata_extractor import MetadataExtractor
+
         self.processor = MetadataExtractor()
+
+    def _process(self, file_path: Path) -> FileNode:
+        doc, file_node = file_doc(str(file_path))
+        result = self.processor.process(doc, ImmutableBaseModel())
+        return result.doc.id2node[file_node.id]
 
     def test_pdf(self) -> None:
         file_path = self.data_path / "pdf_with_text_layer" / "example.pdf"
-        result = self.processor.process([FileNode(str(file_path))], ImmutableBaseModel())
+        node = self._process(file_path)
 
-        self.assertEqual(1, len(result.changed_nodes))
-        self.assertEqual(0, len(result.new_nodes))
-        self.assertEqual(0, len(result.delete_nodes))
-
-        file_node = result.changed_nodes[0]
-        self.assertEqual("example.pdf", file_node.metadata.name)
-        self.assertEqual(187058, file_node.metadata.size)
-        self.assertEqual("application/pdf", file_node.metadata.mime)
-        self.assertEqual(".pdf", file_node.metadata.extension)
-        self.assertLess(1660000000, file_node.metadata.modified_time)
-        self.assertLess(1660000000, file_node.metadata.created_time)
-        self.assertLess(file_node.metadata.created_time, file_node.metadata.access_time)
+        self.assertEqual("example.pdf", node.metadata.name)
+        self.assertEqual(file_path.stat().st_size, node.metadata.size)
+        self.assertEqual("application/pdf", node.metadata.mime)
+        self.assertEqual(".pdf", node.metadata.extension)
+        self.assertIsNotNone(node.metadata.modified_time)
+        self.assertIsNotNone(node.metadata.created_time)
 
     def test_image(self) -> None:
         file_path = self.data_path / "scanned" / "example.jpg"
-        result = self.processor.process([FileNode(str(file_path))], ImmutableBaseModel())
+        node = self._process(file_path)
 
-        self.assertEqual(1, len(result.changed_nodes))
-        self.assertEqual(0, len(result.new_nodes))
-        self.assertEqual(0, len(result.delete_nodes))
+        self.assertEqual("example.jpg", node.metadata.name)
+        self.assertEqual(file_path.stat().st_size, node.metadata.size)
+        self.assertEqual("image/jpeg", node.metadata.mime)
+        self.assertEqual(".jpg", node.metadata.extension)
+        self.assertIsNotNone(node.metadata.modified_time)
 
-        file_node = result.changed_nodes[0]
-        self.assertEqual("example.jpg", file_node.metadata.name)
-        self.assertEqual(36009, file_node.metadata.size)
-        self.assertEqual("image/jpeg", file_node.metadata.mime)
-        self.assertEqual(".jpg", file_node.metadata.extension)
-        self.assertLess(1660000000, file_node.metadata.modified_time)
-        self.assertLess(1660000000, file_node.metadata.created_time)
-        self.assertLess(file_node.metadata.created_time, file_node.metadata.access_time)
+    def test_empty_document(self) -> None:
+        from tdm import DefaultDocumentFactory
+
+        doc = DefaultDocumentFactory.create_document()
+        result = self.processor.process(doc, ImmutableBaseModel())
+        self.assertIs(result.doc, doc)

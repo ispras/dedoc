@@ -1,90 +1,118 @@
-from abc import ABCMeta, abstractmethod
-from enum import Enum
-from typing import TypeVar
+from __future__ import annotations
 
-from pydantic import RootModel
+import logging
+from abc import ABCMeta, abstractmethod
+from typing import TYPE_CHECKING, TypeVar
+
 from tdm import TalismanDocument
 from typing_extensions import Self
 
 from dedoc_future.abstract import ImmutableBaseModel
-from dedoc_future.abstract.modules.abstract import AbstractModule
-from dedoc_future.configs.deploy_time import CommonDeployConfig
+from dedoc_future.abstract.modules.abstract import AbstractModule, options_config_schema
+from dedoc_future.errors.config import ConfigError, UnavailableModuleError
 
-_Config = TypeVar("_Config", bound=ImmutableBaseModel)
-_DeployConfig = TypeVar("_DeployConfig", bound=ImmutableBaseModel | RootModel)
+if TYPE_CHECKING:
+    from dedoc_future.configs.deploy_time import DeployConfig
+    from dedoc_future.configs.runtime import RuntimeConfig
+
+_DeployConfig = TypeVar("_DeployConfig", bound=ImmutableBaseModel)
+
+logger = logging.getLogger(__name__)
 
 
-class AutoModule(AbstractModule[_Config, _DeployConfig], metaclass=ABCMeta):
+class AutoModule(AbstractModule[ImmutableBaseModel, _DeployConfig], metaclass=ABCMeta):
+    """
+    A module that automatically picks one of several options at runtime based on the input data.
+
+    All options configured in the deploy config are materialized;
+    at runtime the first option that resolves (see :meth:`AbstractModule.resolve`) for the given data is executed,
+    the other options and their subtrees are skipped.
+
+    Unlike :class:`~dedoc_future.abstract.modules.task_module.TaskModule`, an auto module is not dispatched to a worker:
+    the orchestrator resolves it on the main thread (see :meth:`resolve`), so it has no :meth:`~dedoc_future.abstract.modules.task_module.TaskModule.run`.
+
+    The option subtrees must be pairwise disjoint (checked by the system config).
+    """
 
     def __init__(self) -> None:
         super().__init__()
-        self._modules: dict[str, AbstractModule] | None = None
+        self._options: dict[str, AbstractModule] | None = None
+
+    @classmethod
+    @abstractmethod
+    def options(cls) -> tuple[type[AbstractModule], ...]:
+        """
+        Available options: tuple of module types (order matters: the first resolved option wins).
+        """
+        ...
 
     @classmethod
     def is_available(cls, strict: bool) -> bool:
-        if strict:
-            return all(module_type.is_available(strict=strict) for module_type in cls.options().values())
+        for option_type in cls.options():
+            available = option_type.is_available(strict=strict)
 
-        for module_type in cls.options().values():
-            if module_type.is_available(strict=strict):
+            if available and not strict:
                 return True
 
-        return False
+            if not available and strict:
+                logger.warning(f"Submodule `{option_type.name}` of `{cls.name}` is unavailable")
+                return False
 
-    @classmethod
-    @abstractmethod
-    def options(cls) -> dict[str, type[AbstractModule]]:
-        ...
-
-    def materialize(self, common_config: CommonDeployConfig) -> Self:
-        config_all = self.deploy_schema()(root=tuple(self.options()))
-        deploy_config: RootModel = common_config.root.get(self.name(), config_all)
-        self._modules = {}
-        for option in deploy_config.root:
-            module_type = self.options().get(option)
-            if module_type is None:
-                raise ValueError(f"Invalid option for `{self.name()}` module: {option}")
-
-            self._modules[option] = module_type().materialize(common_config)
-
-        if not self._modules:
-            raise ValueError(f"No options found for `{self.name()}` module")
-        return self
+        return True if strict else False
 
     @classmethod
     def deploy_schema(cls) -> type[_DeployConfig]:
-        options_enum: type[Enum] = Enum("OptionsEnum", {opt: opt for opt in cls.options()})
-        deploy_config_type = RootModel[tuple[options_enum, ...]]
-        return deploy_config_type
+        """
+        Configure options - use them or not (default: all enabled).
+        """
+        return options_config_schema(cls, tuple(opt.name for opt in cls.options()))
 
-    def runtime_schema(self) -> type[_Config]:
+    @classmethod
+    def child_types(cls) -> tuple[type[AbstractModule], ...]:
+        return cls.options()
+
+    def runtime_schema(self) -> type[ImmutableBaseModel]:
         return ImmutableBaseModel
 
-    @abstractmethod
+    def materialize(self, deploy_config: DeployConfig, *, strict: bool = False) -> Self:
+        enabled_options: ImmutableBaseModel = getattr(deploy_config, self.name)
+        self._options = {}
+        for option_type in self.options():
+            option_name = option_type.name
+            if not getattr(enabled_options, option_name):
+                continue
+            if not option_type.is_available(strict):
+                if strict:
+                    raise UnavailableModuleError(f"Option `{option_name}` of `{self.name}` module is not available")
+                logger.warning("Option `%s` of `%s` module is not available, skipping", option_name, self.name)
+                continue
+            option = option_type().materialize(deploy_config, strict=strict)
+            option.set_blockers((self.instance_id,))
+            self._options[option_name] = option
+
+        if not self._options:
+            raise ConfigError(f"No options available for `{self.name}` module")
+        return self
+
     def children(self) -> dict[str, AbstractModule]:
-        if not self._modules:
-            raise ValueError(f"Submodules not found for `{self.name()}` module")
+        if not self._options:
+            raise ValueError(f"Options are not materialized for `{self.name}` module")
+        return self._options
 
-        return self._modules
+    def resolve(self, document: TalismanDocument, params: RuntimeConfig) -> tuple[AbstractModule, ...]:
+        """
+        Pick the first option that resolves for the given data.
+        """
+        if not self._options:
+            raise ValueError(f"Options are not materialized for `{self.name}` module")
 
-    def resolve_static(self, config: _Config) -> tuple[str, ...]:
-        if not self._modules:
-            raise ValueError(f"Submodules not found for `{self.name()}` module")
+        # in the declaration order
+        for option in self.options():
+            materialized_option = self._options.get(option.name)
+            if materialized_option is None:
+                continue
 
-        result = [self.instance_id]
-        for module in self._modules.values():
-            result.extend(module.resolve_static(config))
+            if materialized_option.resolve(document, params=params):
+                return (materialized_option,)
 
-        return tuple(result)
-
-    def resolve(self, document: TalismanDocument, config: _Config) -> tuple[AbstractModule, ...]:
-        if not self._modules:
-            raise ValueError(f"Submodules not found for `{self.name()}` module")
-
-        for module in self._modules.values():
-            resolved = module.resolve(document, config)
-            if resolved:
-                # choose the first suitable submodule
-                return resolved
-
-        raise ValueError(f"No option was found for `{self.name()}` module")
+        return ()

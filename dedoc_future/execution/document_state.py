@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import logging
 import threading
 
@@ -5,109 +7,123 @@ from tdm import TalismanDocument
 from tdm.abstract.datamodel import AbstractNode, AbstractNodeLink
 
 from dedoc_future.abstract.blob_ref import NodeId
-from dedoc_future.abstract.enums import DepsPolicy
-from dedoc_future.abstract.processor import ProcessorResult
 
-StepId = str
 logger = logging.getLogger(__name__)
 
 
 class DocumentState:
-    def __init__(self, doc: TalismanDocument):
+    """
+    The state of a document (fragment) being processed.
+    """
+
+    def __init__(self, doc: TalismanDocument) -> None:
         self._doc = doc
         self._lock = threading.RLock()
-        self.completed_steps: set[StepId] = set()
-        self.failed_steps: set[StepId] = set()
 
     @property
     def doc(self) -> TalismanDocument:
         with self._lock:
             return self._doc
 
-    def mark_failed(self, step: StepId) -> None:
-        with self._lock:
-            self.failed_steps.add(step)
+    def apply(self, input_doc: TalismanDocument, scope: frozenset[NodeId], result_doc: TalismanDocument, *, merge: bool = False) -> None:
+        """
+        Merge a task result into the shared document.
 
-    def apply(
-        self,
-        step: StepId,
-        scope: frozenset[NodeId],
-        result: ProcessorResult,
-        *,
-        on_dependency: DepsPolicy = DepsPolicy.fail,
-        allow_new_nodes: bool = True,
-    ) -> None:
+        The result document is diffed against the fragment the task was given (:data:`input_doc`):
+        a task may change or remove only the nodes of its own scope and may add new nodes.
+        Node links are diffed the same way.
+        Removed nodes are removed with cascade: the links that depend on them are dropped as well.
+
+        A merge (``merge=True``) is the union of the subtask documents: it may update only the nodes
+        of its subtasks, must not drop any of them, and never removes the context nodes the
+        subtasks do not own (added to the context after the split).
+
+        :param input_doc: the diff base (the fragment the task was given).
+        :param scope: ids of the nodes the task was given (for a merge: the subtask nodes).
+        :param result_doc: the document the task returned.
+        :param merge: the result is a merge of subtask documents (union removal semantics).
+        """
         with self._lock:
             doc = self._doc
-            updated, added, removed = self._delta(doc, result.doc)
+            updated, added, removed = self._delta(input_doc, result_doc)
 
-            touched = {n.id for n in updated} | set(removed)
-            foreign = touched - scope
+            # the container is built from the shared document, yet a node may have been removed by another task in the meantime:
+            # only shared nodes may be put back and a task may remove only the nodes of its own scope
+            global_ids = set(doc.id2node)
+            updated = [node for node in updated if node.id in global_ids]
+            if merge:
+                # a merge is the union of the subtask documents: dropping one of its nodes is a bug,
+                # and the context nodes the subtasks do not own must survive the merge
+                dropped = removed & scope
+                if dropped:
+                    raise ValueError(f"Merge dropped shared nodes: {dropped}")
+                removed = set()
+            else:
+                removed &= global_ids & scope
+
+            foreign = {node.id for node in updated} - scope
             if foreign:
-                raise ValueError(f"step {step}: touched nodes outside scope: {foreign}")
-            if not allow_new_nodes:
-                existing_outside = {
-                    n.id for n in added
-                    if n.id in doc.id2node and n.id not in scope
-                }
-                if existing_outside:
-                    raise ValueError(
-                        f"step {step}: re-added existing ids outside scope: {existing_outside}"
-                    )
-
-            affected = {n.id for n in updated} | set(removed)
-            if affected:
-                links_to_drop = [
-                    link for link in self._all_links(doc)
-                    if self._link_references(link, affected)
-                ]
-                if links_to_drop:
-                    doc = doc.without_node_links(links_to_drop)
+                raise ValueError(f"Task touched nodes outside its scope: {foreign}")
 
             if removed:
-                try:
-                    doc = doc.without_nodes(list(removed))
-                except ValueError:
-                    if on_dependency == "fail":
-                        raise
-                    elif on_dependency == "cascade":
-                        doc = doc.without_nodes(list(removed), cascade=True)
-                    else:
-                        logger.warning("step %s: cannot remove %s, keeping", step, removed)
-                        removed = set()
+                doc = doc.without_nodes(list(removed), cascade=True)
 
             to_put = updated + added
             if to_put:
                 doc = doc.with_nodes(to_put)
 
-            local_ids = (set(scope) | {n.id for n in added}) - set(removed)
-            structure = self._extract_structure(result.doc, local_ids)
+            # the nodes that may be referenced by the links applied below
+            present = (set(doc.id2node) - set(removed)) | {node.id for node in added}
+
+            # the links the task saw and dropped are dropped as well
+            result_link_ids = {link.id for link in self._all_links(result_doc)}
+            container_link_ids = {link.id for link in self._all_links(input_doc) if self._link_within(link, scope)}
+            links_to_drop = [link for link in self._all_links(doc) if link.id in container_link_ids and link.id not in result_link_ids]
+            if links_to_drop:
+                doc = doc.without_node_links(links_to_drop)
+
+            # the structure of the result is applied only among the nodes present in the
+            # shared document, so nodes that disappeared in the meantime are ignored
+            structure = self._extract_structure(result_doc, present)
             if structure:
                 doc = doc.with_structure(structure, update=True, force=True)
 
-            links = [
-                l for l in self._all_links(result.doc)
-                if self._link_within(l, local_ids)
-            ]
+            links = [link for link in self._all_links(result_doc) if self._link_within(link, present)]
             if links:
                 doc = doc.with_node_links(links, update=True)
 
             self._doc = doc
-            self.completed_steps.add(step)
+
+    # ---- internals ----
 
     @staticmethod
-    def _delta(
-        container: TalismanDocument, result: TalismanDocument
-    ) -> tuple[list[AbstractNode], list[AbstractNode], set[NodeId]]:
-        old_ids = set(container.id2node)
-        new_ids = set(result.id2node)
-        updated = [
-            result.id2node[i] for i in (old_ids & new_ids)
-            if result.id2node[i] != container.id2node[i]
-        ]
+    def _delta(container: TalismanDocument, result: TalismanDocument) -> tuple[list[AbstractNode], list[AbstractNode], set[NodeId]]:
+        """
+        The delta of the result relative to the fragment the task was given.
+
+        Nodes are compared by value: tdm restores node objects separately in every
+        document instance, so object identity would mark every node as changed.
+
+        tdm re-materializes the whole node map on every ``id2node`` access,
+        so the maps are bound once (indexing per node would be O(n^2)).
+        """
+        old_nodes = container.id2node
+        new_nodes = result.id2node
+        old_ids, new_ids = set(old_nodes), set(new_nodes)
+        updated = [new_nodes[i] for i in old_ids & new_ids if not DocumentState._same(old_nodes[i], new_nodes[i])]
         removed = old_ids - new_ids
-        added   = [result.id2node[i] for i in (new_ids - old_ids)]
+        added = [new_nodes[i] for i in new_ids - old_ids]
         return updated, added, removed
+
+    @staticmethod
+    def _same(old: AbstractNode, new: AbstractNode) -> bool:
+        """Value equality that survives markup with array data (numpy ``==`` raises)."""
+        if old is new:
+            return True
+        try:
+            return old == new
+        except (ValueError, TypeError):
+            return False  # treat as changed; the re-put is harmless
 
     @staticmethod
     def _all_links(doc: TalismanDocument) -> list[AbstractNodeLink]:
@@ -117,24 +133,22 @@ class DocumentState:
         return out
 
     @staticmethod
-    def _link_references(link: AbstractNodeLink, ids: set[NodeId]) -> bool:
-        return link.source.id in ids or link.target.id in ids
-
-    @staticmethod
     def _link_within(link: AbstractNodeLink, ids: set[NodeId]) -> bool:
-        return link.source.id in ids and link.target.id in ids
+        return link.source.node.id in ids and link.target.node.id in ids
 
     @staticmethod
-    def _extract_structure(
-        result: TalismanDocument, local_ids: set[NodeId]
-    ) -> dict[AbstractNode, list[AbstractNode]]:
+    def _extract_structure(result: TalismanDocument, ids: set[NodeId]) -> dict[AbstractNode, list[AbstractNode]]:
+        """
+        Parent->children edges of the result document, restricted to the nodes present
+        in the shared document, so edges to/from nodes that disappeared in the meantime
+        are not applied.
+        """
         structure: dict[AbstractNode, list[AbstractNode]] = {}
-        for nid in local_ids:
-            node = result.id2node[nid]
-            parent = result.parent(node)
-            if parent is None or parent.id not in local_ids:
-                continue
-            children = [c for c in result.child_nodes(node) if c.id in local_ids]
+        nodes = result.id2node  # bound once: every access re-materializes the whole map
+        ids = ids & set(nodes)
+        for node_id in ids:
+            node = nodes[node_id]
+            children = [child for child in result.child_nodes(node) if child.id in ids]
             if children:
                 structure[node] = children
         return structure

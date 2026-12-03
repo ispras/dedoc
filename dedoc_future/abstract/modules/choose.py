@@ -1,42 +1,57 @@
-from abc import ABCMeta
-from enum import Enum
-from typing import TypeVar
+from __future__ import annotations
 
+from abc import ABCMeta
+from typing import ClassVar, Literal, TYPE_CHECKING
+
+from pydantic import ConfigDict, create_model
 from tdm import TalismanDocument
 
 from dedoc_future.abstract import ImmutableBaseModel
-from dedoc_future.abstract.modules import AbstractModule
+from dedoc_future.abstract.modules.abstract import AbstractModule
 from dedoc_future.abstract.modules.auto import AutoModule
+from dedoc_future.errors import ConfigError
 
-_Config = TypeVar("_Config", bound=ImmutableBaseModel)
+if TYPE_CHECKING:
+    from dedoc_future.configs.runtime import RuntimeConfig
+
 
 class ChooseModule(AutoModule, metaclass=ABCMeta):
     """
-    TODO: default value of enum
+    An abstract module that picks one of several options based on runtime parameters.
+
+    Unlike :class:`AutoModule`, the option is selected explicitly by the user (a ``type`` field of the module runtime config, see :meth:`runtime_schema`),
+    so the choice is validated when the runtime config is built.
+
+    A concrete choose module declares its options (and optionally the :attr:`default_option`);
+    :meth:`resolve` reads the chosen option from the runtime parameters and resolves it
+    (the selection itself must not depend on the data - that is the :class:`AutoModule` role).
     """
 
-    def runtime_schema(self) -> type[_Config]:
-        if not self._modules:
-            raise ValueError(f"Submodules not found for `{self.name()}` module")
+    #: option used when the runtime parameter is not set; defaults to the first declared option
+    default_option: ClassVar[str | None] = None
 
-        options_enum: type[Enum] = Enum("OptionsEnum", {opt: opt for opt in self._modules})
+    def runtime_schema(self) -> type[ImmutableBaseModel]:
+        # the materialized options: options disabled at deploy time are not a valid choice
+        options = tuple(option_type.name for option_type in self.options() if option_type.name in self.children())
+        default_name = self.default_option if self.default_option in options else options[0]
+        return create_model(
+            f"{type(self).__name__}RuntimeConfig",
+            __base__=ImmutableBaseModel,
+            __config__=ConfigDict(extra="forbid"),
+            type=(Literal[options], default_name),
+        )
 
-        class ChooseModuleConfig(ImmutableBaseModel):
-            type: options_enum
+    def resolve(self, document: TalismanDocument, params: RuntimeConfig) -> tuple[AbstractModule, ...]:
+        module_config = params.for_module(self.name)
+        chosen_option_name = getattr(module_config, "type", None)
+        if chosen_option_name is None:
+            raise ConfigError(f"No option is set for the `{self.name}` module")
 
-        return ChooseModuleConfig
+        chosen_option: AbstractModule | None = self.children().get(chosen_option_name)
+        if chosen_option is None:
+            raise ConfigError(f"Chosen option `{chosen_option_name}` is not materialized for the `{self.name}` module")
 
-    def resolve_static(self, config: _Config) -> tuple[str, ...]:
-        if not self._modules:
-            raise ValueError(f"Submodules not found for `{self.name()}` module")
+        if chosen_option.resolve(document, params):
+            return (chosen_option,)
 
-        module_name = config.type.value
-        module = self._modules.get(module_name)
-
-        if module is None:
-            raise ValueError(f"Config option `{module_name}` not found for `{self.name()}` module")
-
-        return module.resolve_static(config)
-
-    def resolve(self, document: TalismanDocument, config: _Config) -> tuple[AbstractModule, ...]:
-        raise RuntimeError(f"Choose module `{self.name()}` should be resolved before")
+        return ()

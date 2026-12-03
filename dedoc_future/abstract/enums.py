@@ -8,9 +8,9 @@ class Resource(str, Enum):
     Attributes
     ----------
     CPU:
-        processor runs on CPU (cannot be accelerated on GPU)
+        processor runs on CPU (cannot be accelerated on GPU).
     GPU:
-        processor runs on GPU
+        processor runs on GPU.
     """
     CPU = "cpu"
     GPU = "gpu"
@@ -34,12 +34,33 @@ class ExecMode(str, Enum):
 
 
 class TaskStatus(str, Enum):
-    ok = "ok"
-    failed = "failed"
-    fallback = "fallback"
+    """
+    The status of a module instance during an orchestrator run.
+
+    Attributes
+    ----------
+    DISPATCHED:
+        the task is running on a worker pool.
+    DONE:
+        the module is finished (the task result is applied or the module settled).
+    SKIPPED:
+        the module does not run for the data (inapplicable, or its branch was skipped).
+    """
+    DISPATCHED = "dispatched"
+    DONE = "done"
+    SKIPPED = "skipped"
 
 
-class DepsPolicy(str, Enum):
-    fail = "fail"
-    cascade = "cascade"
-    keep_and_warn = "keep_and_warn"
+class ProcessingStatus(str, Enum):
+    """
+    The result of a document processing run.
+
+    Attributes
+    ----------
+    OK:
+        the run finished, the document is processed.
+    FAILED:
+        the run was aborted (the first task failure, see ``ProcessingResult.error``).
+    """
+    OK = "ok"
+    FAILED = "failed"

@@ -1,40 +1,39 @@
-from dataclasses import dataclass, field
+"""
+The task unit of the execution engine.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from tdm import TalismanDocument
 
-from dedoc_future.abstract import ImmutableBaseModel
-from dedoc_future.abstract.blob_ref import NodeId
-from dedoc_future.abstract.enums import TaskStatus
-from dedoc_future.abstract.processor import ProcessorResult
-from dedoc_future.execution.document_state import StepId
+from dedoc_future.execution.context_tree import ContextId
 
-TaskId = str
-SubtaskId = str
-SplitId = str
-
-
-@dataclass(frozen=True)
-class SubtaskSpec:
-    module_name: str
-    scope: frozenset[NodeId]
-    order: int
+if TYPE_CHECKING:
+    from dedoc_future.abstract import ImmutableBaseModel
+    from dedoc_future.abstract.modules import TaskModule
 
 
 @dataclass(frozen=True)
 class Task:
-    task_id: TaskId
-    step: StepId
-    module_name: str
-    container: TalismanDocument
+    """
+    A task ready to launch.
+
+    Attributes
+    ----------
+    module:
+        the module to run (its ``run`` is the task body, executed on a worker).
+    data:
+        the input of the task's ``run``: the container built by the module's ``container_spec``
+        (a merge task receives the sublane documents of its split, in subtask order).
+    params:
+        the module's part of the system runtime config.
+    context_id:
+        the context id the task belongs to.
+    """
+
+    module: TaskModule
+    data: TalismanDocument | tuple[TalismanDocument, ...]
     params: ImmutableBaseModel
-    priority: int
-    split_id: SplitId | None = None
-    subtask_id: SubtaskId | None = None
-
-
-@dataclass
-class TaskOutput:
-    task: Task
-    result: ProcessorResult | None
-    status: TaskStatus
-    subtasks: list[SubtaskSpec] = field(default_factory=list)
+    context_id: ContextId

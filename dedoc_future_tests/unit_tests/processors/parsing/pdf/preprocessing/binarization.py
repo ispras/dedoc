@@ -4,33 +4,53 @@ from unittest import TestCase
 import cv2
 import numpy as np
 import pytesseract
+from dedoc_future_tests.utils import file_node, page_with_image
 
-from dedoc_future.configs.pdf_base import PdfBaseConfig
-from dedoc_future.datamodel.metadata.page import PageMetadata
-from dedoc_future.datamodel.nodes.file import FileNode
-from dedoc_future.datamodel.nodes.page import PageNode, PageNodeWrapper
+from dedoc_future.abstract.config import ImmutableBaseModel
+from dedoc_future.datamodel.node_links.page_image import PageOriginalImageNodeLink
+from dedoc_future.helpers.page_image import page_image_node
 from dedoc_future.processors.parsing.pdf.preprocessing.binarization import Binarizer, BinarizerConfig
 
 
 class TestBinarizer(TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.data_path = Path(__file__).parent.parent.parent.parent.parent.parent.parent.resolve() / "tests" / "data"
+        cls.processor = Binarizer.from_config(BinarizerConfig())
+
     def setUp(self) -> None:
-        self.data_path = Path(__file__).parent.parent.parent.parent.parent.parent.parent.resolve() / "tests" / "data"
-        self.processor = Binarizer(BinarizerConfig())
+        self._refs = []
+
+    def tearDown(self) -> None:
+        for ref in self._refs:
+            ref.release()
+        self._refs.clear()
+
+    def test_is_available(self) -> None:
+        self.assertTrue(Binarizer.is_available(strict=False))
 
     def test_image(self) -> None:
         file_path = self.data_path / "scanned" / "01_МФО_Наклон.jpg"
-        file_node = FileNode(str(file_path))
         image = cv2.imread(str(file_path))
-        page_node = PageNodeWrapper.wrap(PageNode(metadata=PageMetadata(file_ref=file_node, number=0))).set_orig_image(image)
-        result = self.processor.process([page_node], PdfBaseConfig())
+        doc, page, original_image_node = page_with_image(file_node(str(file_path)), image)
+        self._refs.append(original_image_node.blob_ref())
 
-        self.assertEqual(0, len(result.new_nodes))
-        self.assertEqual(1, len(result.changed_nodes))
-        binarized_page_node = PageNodeWrapper.wrap(result.changed_nodes[0])
-        self.assertIsNotNone(binarized_page_node.image)
-        self.assertIsNotNone(binarized_page_node.orig_image)
-        self.assertEqual(binarized_page_node.image.shape, binarized_page_node.orig_image.shape)
-        self.assertFalse(np.array_equal(binarized_page_node.image, binarized_page_node.orig_image))
+        result = self.processor.process(doc, ImmutableBaseModel())
+        self.assertEqual(1, len(result.new_blobs))
+        self.assertEqual([], result.consumed_blobs)
+        self._refs.extend(result.new_blobs.values())
 
-        text = pytesseract.image_to_string(binarized_page_node.image, lang="rus", config="--psm 3")
+        # the working image is replaced, the original image survives the run
+        working_image_node = page_image_node(result.doc, page)
+        original_image_node = page_image_node(result.doc, page, PageOriginalImageNodeLink)
+        self.assertIsNotNone(working_image_node)
+        self.assertIsNotNone(original_image_node)
+        self.assertNotEqual(working_image_node.id, original_image_node.id)
+
+        working_image = working_image_node.blob_ref().materialize()
+        original_image = original_image_node.blob_ref().materialize()
+        self.assertEqual(working_image.shape, original_image.shape)
+        self.assertFalse(np.array_equal(working_image, original_image))
+
+        text = pytesseract.image_to_string(working_image, lang="rus", config="--psm 3")
         self.assertIn("ЦЕНТРАЛЬНЫЙ БАНК РОССИЙСКОЙ ФЕДЕРАЦИИ", text)

@@ -1,37 +1,30 @@
+from __future__ import annotations
+
 from abc import ABCMeta, abstractmethod
-from typing import Self
 
 from tdm import TalismanDocument
 
 from dedoc_future.abstract import ImmutableBaseModel
-from dedoc_future.abstract.modules.abstract import AbstractModule
-from dedoc_future.configs.deploy_time import CommonDeployConfig
+from dedoc_future.abstract.modules.task_module import TaskModule
 
 
-class SplitModule(AbstractModule, metaclass=ABCMeta):
-    def materialize(self, common_config: CommonDeployConfig) -> Self:
-        return self
+class SplitModule(TaskModule[TalismanDocument, tuple[TalismanDocument, ...]], metaclass=ABCMeta):
+    """
+    A module that splits the task into subtasks for parts of the processed data.
 
-    @classmethod
-    def is_available(cls, strict: bool) -> bool:
-        return True
+    When the split task finishes, the plan opens one sublane per subtask, each with its own document state seeded from the subtask document.
+    All modules that follow the split in the pipeline (up to the corresponding merge module) are executed once per subtask, in parallel, on the subtask data.
 
-    @classmethod
-    def deploy_schema(cls) -> type[ImmutableBaseModel]:
-        return ImmutableBaseModel
-
-    def runtime_schema(self) -> type[ImmutableBaseModel]:
-        return ImmutableBaseModel
-
-    def children(self) -> dict[str, AbstractModule]:
-        return {}
-
-    def resolve_static(self, config: ImmutableBaseModel) -> tuple[str, ...]:
-        return (self.instance_id,)
-
-    def resolve(self, document: TalismanDocument, config: ImmutableBaseModel) -> tuple[AbstractModule, ...]:
-        return (self,)
+    The per-subtask results live in the sublane states; the parent document is updated by the corresponding merge module only.
+    """
 
     @abstractmethod
-    def split(self, document: TalismanDocument, config: ImmutableBaseModel) -> tuple[TalismanDocument, ...]:
+    def run(self, data: TalismanDocument, params: ImmutableBaseModel) -> tuple[TalismanDocument, ...]:
+        """
+        Split the data into subtasks: one document per subtask, in subtask order (the order of the data in the document, e.g. page order).
+
+        :param data: the container built by :meth:`container_spec`.
+        :param params: the module's own runtime config (the part of the system runtime config).
+        :return: one document per subtask; the document nodes are the data nodes the subtask operates on.
+        """
         ...

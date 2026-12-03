@@ -3,26 +3,30 @@ from __future__ import annotations
 import os
 import threading
 from concurrent.futures import Executor, ProcessPoolExecutor, ThreadPoolExecutor
+from types import TracebackType
 
 from dedoc_future.abstract import ExecMode, Resource
 from dedoc_future.abstract.processor import ResourceProfile
 
 
 class WorkerPools:
+    """
+    Worker pools for executing tasks.
 
-    def __init__(
-        self,
-        cpu_workers: int | None = None,
-        gpu_workers: int = 1,
-        *,
-        pool_initializer=None,
-        pool_initargs: tuple = (),
-    ):
-        cpu_workers = cpu_workers or max(1, (os.cpu_count() or 1) - 1)
-        self._cpu_workers = cpu_workers
+    A pool is chosen by the task :class:`~dedoc_future.abstract.processor.ResourceProfile`:
+
+    - GPU tasks run in a thread pool (GPU work is serialized);
+    - CPU tasks with ``ExecMode.PROCESS`` run in a thread pool, because the task spawns
+      its own OS process and the GIL is released while waiting for it;
+    - CPU tasks with ``ExecMode.THREAD`` run in a process pool, so that several such
+      tasks achieve real CPU parallelism past the GIL.
+      With ``use_process_pool=False`` (e.g. in tests) they run in a thread pool instead.
+    """
+
+    def __init__(self, cpu_workers: int | None = None, gpu_workers: int = 1, *, use_process_pool: bool = True) -> None:
+        self._cpu_workers = cpu_workers or max(1, (os.cpu_count() or 1) - 1)
         self._gpu_workers = gpu_workers
-        self._initializer = pool_initializer
-        self._initargs = pool_initargs
+        self._use_process_pool = use_process_pool
         self._pools: dict[str, Executor] = {}
         self._lock = threading.Lock()
 
@@ -35,45 +39,34 @@ class WorkerPools:
                 self._pools[key] = pool
             return pool
 
-    @staticmethod
-    def _key(profile: ResourceProfile) -> str:
+    def _key(self, profile: ResourceProfile) -> str:
         if profile.resource == Resource.GPU:
             return Resource.GPU
-        return f"{Resource.CPU}_{profile.concurrency}"
+        return f"{Resource.CPU}_{profile.concurrency}_{self._use_process_pool}"
 
     def _create(self, profile: ResourceProfile) -> Executor:
         if profile.resource == Resource.GPU:
-            return ThreadPoolExecutor(
-                max_workers=self._gpu_workers,
-                thread_name_prefix=profile.resource,
-                initializer=self._initializer,
-                initargs=self._initargs,
-            )
-        if profile.concurrency == ExecMode.THREAD:
-            return ProcessPoolExecutor(
-                max_workers=self._cpu_workers,
-                initializer=self._initializer,
-                initargs=self._initargs,
-            )
-        if profile.concurrency == ExecMode.PROCESS:
-            return ThreadPoolExecutor(
-                max_workers=self._cpu_workers,
-                thread_name_prefix=profile.resource,
-                initializer=self._initializer,
-                initargs=self._initargs,
-            )
+            pool_type, workers = ThreadPoolExecutor, self._gpu_workers
+        elif profile.concurrency == ExecMode.PROCESS:
+            pool_type, workers = ThreadPoolExecutor, self._cpu_workers
+        elif self._use_process_pool:
+            pool_type, workers = ProcessPoolExecutor, self._cpu_workers
+        else:
+            pool_type, workers = ThreadPoolExecutor, self._cpu_workers
 
-        raise ValueError(f"Unknown resource {profile.resource} and concurrency {profile.concurrency}")
+        if pool_type is ThreadPoolExecutor:
+            return pool_type(max_workers=workers, thread_name_prefix=str(profile.resource))
+        return pool_type(max_workers=workers)
 
     def shutdown(self, wait: bool = True) -> None:
         with self._lock:
             pools = list(self._pools.values())
             self._pools.clear()
-        for p in pools:
-            p.shutdown(wait=wait)
+        for pool in pools:
+            pool.shutdown(wait=wait)
 
     def __enter__(self) -> WorkerPools:
         return self
 
-    def __exit__(self, exc_type, exc, tb) -> None:
+    def __exit__(self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None) -> None:
         self.shutdown(wait=True)

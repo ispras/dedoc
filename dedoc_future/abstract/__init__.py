@@ -1,13 +1,13 @@
+from .blob_ref import BlobId, BlobRef, NodeId
 from .config import ImmutableBaseModel
-from .document_processor import AbstractDocumentProcessor
-from .enums import ExecMode, Resource
-from .node_processor import AbstractNodeProcessor, NodeProcessorResult
-from .processor import AbstractProcessor
+from .container_spec import ContainerSpec
+from .enums import ExecMode, ProcessingStatus, Resource, TaskStatus
+from .processor import AbstractProcessor, ConfigSpec, ProcessorResult, ResourceProfile
 
 __all__ = [
+    'BlobId', 'BlobRef', 'NodeId',
     'ImmutableBaseModel',
-    'AbstractDocumentProcessor',
-    'ExecMode', 'Resource',
-    'AbstractNodeProcessor', 'NodeProcessorResult',
-    'AbstractProcessor'
+    'ContainerSpec',
+    'ExecMode', 'Resource', 'TaskStatus', 'ProcessingStatus',
+    'AbstractProcessor', 'ConfigSpec', 'ProcessorResult', 'ResourceProfile',
 ]
