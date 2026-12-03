@@ -1,58 +1,53 @@
 from dataclasses import replace
-from typing import Sequence, Type
 
 import magic
 import puremagic
+from tdm import TalismanDocument
 from typing_extensions import Self
 
-from dedoc.extensions import mime2extension
-from dedoc.utils.utils import splitext_
-from dedoc_future.abstract import AbstractNodeProcessor, ExecMode, ImmutableBaseModel, NodeProcessorResult, Resource
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ProcessorResult, ResourceProfile
 from dedoc_future.datamodel.nodes.file import FileNode
+from dedoc_future.helpers.formats import MIME2EXTENSION, format_of, splitext_
 
 
-class ContentMimeDetector(AbstractNodeProcessor[FileNode, ImmutableBaseModel, ImmutableBaseModel]):
-    @property
-    def label(self) -> str:
-        return "content_mime_detector"
-
-    @property
-    def resource(self) -> Resource:
-        return Resource.CPU
-
-    @property
-    def exec_mode(self) -> ExecMode:
-        return ExecMode.THREAD
+class ContentMimeDetector(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
+    """
+    Determines the real mime type of a file from its content and marks the file
+    as parseable (``need_parse``) when its format is supported.
+    """
 
     @classmethod
-    def node_type(cls) -> Type[FileNode]:
-        return FileNode
+    def container_spec(cls) -> ContainerSpec:
+        return ContainerSpec(nodes=frozenset({FileNode}))
 
-    @property
-    def config_type(self) -> Type[ImmutableBaseModel]:
-        return ImmutableBaseModel
+    @classmethod
+    def resource_profile(cls) -> ResourceProfile:
+        return ResourceProfile()
 
-    @property
-    def deploy_config_type(self) -> Type[ImmutableBaseModel]:
-        return ImmutableBaseModel
+    @classmethod
+    def config_spec(cls) -> ConfigSpec:
+        return ConfigSpec()
 
     @classmethod
     def from_config(cls, config: ImmutableBaseModel) -> Self:
         return cls()
 
-    def process(self, data: Sequence[FileNode], config: ImmutableBaseModel) -> NodeProcessorResult[FileNode]:
-        result_nodes = []
-        for node in data:
+    def can_process(self, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+        return True
+
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
+        updated = []
+        for node in data.get_nodes(FileNode):
             mime = magic.from_file(node.content, mime=True)
 
-            if mime == "application/octet-stream":  # for files with mime in {"image/x-sun-raster", "image/x-ms-bmp"}
+            if mime == "application/octet-stream":
                 try:
                     mime = puremagic.from_file(node.content, mime=True)
                 except puremagic.main.PureError:
                     pass
 
-            extension = mime2extension.get(mime, splitext_(node.content)[1])
-            metadata = replace(node.metadata, mime=mime, extension=extension)
-            result_nodes.append(replace(node, metadata=metadata))
+            extension = MIME2EXTENSION.get(mime, splitext_(node.content)[1])
+            metadata = replace(node.metadata, mime=mime, extension=extension, need_parse=format_of(extension, mime) is not None)
+            updated.append(replace(node, metadata=metadata))
 
-        return NodeProcessorResult(changed_nodes=result_nodes)
+        return ProcessorResult(doc=data.with_nodes(updated) if updated else data)

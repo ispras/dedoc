@@ -2,59 +2,51 @@ import mimetypes
 import os
 from dataclasses import replace
 from pathlib import Path
-from typing import Sequence, Type
 
+from tdm import TalismanDocument
 from typing_extensions import Self
 
-from dedoc.utils.utils import splitext_
-from dedoc_future.abstract import AbstractNodeProcessor, ExecMode, ImmutableBaseModel, NodeProcessorResult, Resource
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ProcessorResult, ResourceProfile
 from dedoc_future.datamodel.nodes.file import FileNode
+from dedoc_future.helpers.formats import splitext_
 
 
-class MetadataExtractor(AbstractNodeProcessor[FileNode, ImmutableBaseModel, ImmutableBaseModel]):
-    @property
-    def label(self) -> str:
-        return "metadata_extractor"
-
-    @property
-    def resource(self) -> Resource:
-        return Resource.CPU
-
-    @property
-    def exec_mode(self) -> ExecMode:
-        return ExecMode.THREAD
+class MetadataExtractor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
+    """Fills in basic file info (name, size, modification times, guessed mime) of :class:`FileNode` metadata."""
 
     @classmethod
-    def node_type(cls) -> Type[FileNode]:
-        return FileNode
+    def container_spec(cls) -> ContainerSpec:
+        return ContainerSpec(nodes=frozenset({FileNode}))
 
-    @property
-    def config_type(self) -> Type[ImmutableBaseModel]:
-        return ImmutableBaseModel
+    @classmethod
+    def resource_profile(cls) -> ResourceProfile:
+        return ResourceProfile()
 
-    @property
-    def deploy_config_type(self) -> Type[ImmutableBaseModel]:
-        return ImmutableBaseModel
+    @classmethod
+    def config_spec(cls) -> ConfigSpec:
+        return ConfigSpec()
 
     @classmethod
     def from_config(cls, config: ImmutableBaseModel) -> Self:
         return cls()
 
-    def process(self, data: Sequence[FileNode], config: ImmutableBaseModel) -> NodeProcessorResult[FileNode]:
-        result_nodes = []
-        for node in data:
-            (mode, ino, dev, nlink, uid, gid, size, atime, mtime, ctime) = os.stat(node.content)
-            metadata_dict = {
-                "mime": mimetypes.guess_type(node.content)[0] or "application/octet-stream",
-                "name": Path(node.content).name,
-                "extension": splitext_(node.content)[1],
-                "size": size,
-                "modified_time": mtime,
-                "created_time": ctime,
-                "access_time": atime
-            }
+    def can_process(self, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+        return True
 
-            metadata = replace(node.metadata, **metadata_dict)
-            result_nodes.append(replace(node, metadata=metadata))
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
+        updated = []
+        for node in data.get_nodes(FileNode):
+            stat = os.stat(node.content)
+            metadata = replace(
+                node.metadata,
+                mime=mimetypes.guess_type(node.content)[0] or "application/octet-stream",
+                name=Path(node.content).name,
+                extension=splitext_(node.content)[1],
+                size=stat.st_size,
+                modified_time=int(stat.st_mtime),
+                created_time=int(stat.st_ctime),
+                access_time=int(stat.st_atime),
+            )
+            updated.append(replace(node, metadata=metadata))
 
-        return NodeProcessorResult(changed_nodes=result_nodes)
+        return ProcessorResult(doc=data.with_nodes(updated) if updated else data)

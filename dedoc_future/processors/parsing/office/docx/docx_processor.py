@@ -1,47 +1,60 @@
-from typing import Sequence, Type
-
-from tdm.abstract.datamodel import AbstractNode
+from tdm import TalismanDocument
+from tdm.datamodel.nodes import TextNode
 from typing_extensions import Self
 
-from dedoc.extensions import recognized_extensions, recognized_mimes
-from dedoc_future.abstract import AbstractNodeProcessor, ExecMode, ImmutableBaseModel, NodeProcessorResult, Resource
-from dedoc_future.configs.base import BaseProcessorConfig
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ProcessorResult, ResourceProfile
 from dedoc_future.datamodel.nodes.file import FileNode
-from dedoc_future.helpers.formats import format_suits
+from dedoc_future.helpers.formats import format_of_node
 
 
-class DocxProcessor(AbstractNodeProcessor[FileNode, ImmutableBaseModel, ImmutableBaseModel]):
-    @property
-    def label(self) -> str:
-        return "docx"
-
-    @property
-    def resource(self) -> Resource:
-        return Resource.CPU
-
-    @property
-    def exec_mode(self) -> ExecMode:
-        return ExecMode.THREAD
+class DocxProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
+    """Extracts text from a docx file: one :class:`TextNode` per non-empty paragraph, attached to the file node."""
 
     @classmethod
-    def node_type(cls) -> Type[FileNode]:
-        return FileNode
+    def is_available(cls, strict: bool) -> bool:
+        try:
+            import docx  # noqa F401
+        except Exception:
+            return False
+        return True
 
-    @property
-    def config_type(self) -> Type[BaseProcessorConfig]:
-        return BaseProcessorConfig
+    @classmethod
+    def container_spec(cls) -> ContainerSpec:
+        return ContainerSpec(nodes=frozenset({FileNode}))
 
-    @property
-    def deploy_config_type(self) -> Type[ImmutableBaseModel]:
-        return ImmutableBaseModel
+    @classmethod
+    def resource_profile(cls) -> ResourceProfile:
+        return ResourceProfile()
+
+    @classmethod
+    def config_spec(cls) -> ConfigSpec:
+        return ConfigSpec()
 
     @classmethod
     def from_config(cls, config: ImmutableBaseModel) -> Self:
         return cls()
 
-    @classmethod
-    def can_process(cls, data: AbstractNode, config: ImmutableBaseModel) -> bool:
-        return super().can_process(data, config) and format_suits(data, recognized_extensions.docx_like_format, recognized_mimes.docx_like_format)
+    def can_process(self, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+        return any(format_of_node(node) == "docx" for node in data.get_nodes(FileNode))
 
-    def process(self, data: Sequence[FileNode], config: ImmutableBaseModel) -> NodeProcessorResult[FileNode]:
-        ...
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
+        from docx import Document
+
+        new_nodes: list[TextNode] = []
+        structure: dict[FileNode, list[TextNode]] = {}
+
+        for node in data.get_nodes(FileNode):
+            if format_of_node(node) != "docx":
+                continue
+            for paragraph in Document(node.content).paragraphs:
+                text = paragraph.text
+                if not text.strip():
+                    continue
+                text_node = TextNode(content=text)
+                new_nodes.append(text_node)
+                structure.setdefault(node, []).append(text_node)
+
+        doc = data.with_nodes(new_nodes) if new_nodes else data
+        if structure:
+            doc = doc.with_structure(structure)
+        return ProcessorResult(doc=doc)

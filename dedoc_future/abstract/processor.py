@@ -1,66 +1,99 @@
-from abc import ABCMeta, abstractmethod
-from typing import Generic, Type, TypeVar
+from __future__ import annotations
 
+from abc import ABCMeta, abstractmethod
+from dataclasses import dataclass, field
+from typing import ClassVar, Generic, TypeVar
+
+from tdm import TalismanDocument
 from typing_extensions import Self
 
+from dedoc_future.abstract.blob_ref import BlobId, BlobRef
 from dedoc_future.abstract.config import ImmutableBaseModel
+from dedoc_future.abstract.container_spec import ContainerSpec
 from dedoc_future.abstract.enums import ExecMode, Resource
 
-_InputType = TypeVar("_InputType")
-_OutputType = TypeVar("_OutputType")
-_CheckType = TypeVar("_CheckType")
 _Config = TypeVar("_Config", bound=ImmutableBaseModel)
 _DeployConfig = TypeVar("_DeployConfig", bound=ImmutableBaseModel)
 
 
-class AbstractProcessor(Generic[_InputType, _OutputType, _CheckType, _Config, _DeployConfig], metaclass=ABCMeta):
+@dataclass(frozen=True)
+class ResourceProfile:
+    resource: Resource = Resource.CPU
+    concurrency: ExecMode = ExecMode.THREAD
+
+
+@dataclass(frozen=True)
+class ConfigSpec:
+    runtime_schema: type[_Config] = ImmutableBaseModel
+    deploy_schema: type[_DeployConfig] = ImmutableBaseModel
+
+
+@dataclass
+class ProcessorResult:
     """
-    Abstract processing unit for any stage of the document parsing.
+    The result of a processor run.
+
+    Attributes
+    ----------
+    doc:
+        the document after processing.
+    new_blobs:
+        blobs created by the processor (e.g. a rendered page image stored in shared memory), keyed by blob id; reported to the engine for bookkeeping.
+    consumed_blobs:
+        ids of the blobs the processor read and that are no longer needed by the subsequent tasks.
     """
+    doc: TalismanDocument
+    new_blobs: dict[BlobId, BlobRef] = field(default_factory=dict)
+    consumed_blobs: list[BlobId] = field(default_factory=list)
 
-    @property
-    def label(self) -> str:
-        """
-        Textual name of the processor.
-        Should be unique for each processor.
-        """
-        raise NotImplementedError
 
-    @property
-    def resource(self) -> Resource:
-        """
-        Resource that processor needs for a faster work (CPU/GPU).
-        """
-        raise NotImplementedError
+class AbstractProcessor(Generic[_Config, _DeployConfig], metaclass=ABCMeta):
+    #: the singleton instance of the concrete processor type, created by :meth:`get` on the first use
+    _instance: ClassVar[AbstractProcessor | None] = None
 
-    @property
-    def exec_mode(self) -> ExecMode:
+    @classmethod
+    def is_available(cls, strict: bool) -> bool:
         """
-        The processor spawns its own OS process or can't do it
-        """
-        raise NotImplementedError
+        Whether the processor can be used in the current environment (e.g. external tools are installed).
 
-    @property
-    def config_type(self) -> Type[_Config]:
+        :param strict: in strict mode all optional dependencies are required.
         """
-        Configuration type of the processor's process method.
-        """
-        raise NotImplementedError
+        return True
 
-    @property
-    def deploy_config_type(self) -> Type[_DeployConfig]:
-        """
-        Configuration type for the processor's initialization.
-        """
-        raise NotImplementedError
+    @classmethod
+    @abstractmethod
+    def container_spec(cls) -> ContainerSpec:
+        ...
+
+    @classmethod
+    @abstractmethod
+    def resource_profile(cls) -> ResourceProfile:
+        ...
+
+    @classmethod
+    @abstractmethod
+    def config_spec(cls) -> ConfigSpec:
+        ...
 
     @classmethod
     @abstractmethod
     def from_config(cls, config: _DeployConfig) -> Self:
-        raise NotImplementedError
+        ...
 
     @classmethod
-    def can_process(cls, data: _CheckType, config: _Config) -> bool:
+    def get(cls, config: _DeployConfig) -> Self:
+        """
+        The singleton instance of the processor type (created from ``config`` on the first use).
+
+        :param config: the processor deploy config (used only when the instance is created).
+        """
+        # the instance is stored on the concrete class (not inherited from a parent)
+        if cls.__dict__.get("_instance") is None:
+            cls._instance = cls.from_config(config)
+        return cls._instance
+
+    @abstractmethod
+    def can_process(self, data: TalismanDocument, config: _Config) -> bool:
         """
         Predicate function that returns whether the processor needs to be executed.
 
@@ -68,15 +101,23 @@ class AbstractProcessor(Generic[_InputType, _OutputType, _CheckType, _Config, _D
         :param config: Processing configuration.
         :return: Whether the processor can process the data.
         """
-        return True
+        ...
 
     @abstractmethod
-    def process(self, data: _InputType, config: _Config) -> _OutputType:
+    def process(self, data: TalismanDocument, config: _Config) -> ProcessorResult:
         """
         Process the input data and return some result.
+
+        Note on tdm semantics: ``document.with_nodes(nodes)`` re-inserts every node referenced by the given nodes, adopting the referenced objects as passed.
+        So when updating a node and adding new nodes that reference it, the new nodes must reference the *updated* object and
+        all nodes should be passed in a single``with_nodes`` call, otherwise the update is silently reverted.
+
+        Big data (page images) should not be kept in the document: store it in a shared-memory blob (see :mod:`dedoc_future.abstract.blob_ref`) and
+        report the references in :attr:`ProcessorResult.new_blobs` / :attr:`ProcessorResult.consumed_blobs`,
+        so the bytes are not pickled between worker processes.
 
         :param data: Data to process.
         :param config: Processing configuration.
         :return: Processing result.
         """
-        pass
+        ...
