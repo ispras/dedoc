@@ -30,7 +30,7 @@ class CSVReader(BaseReader):
         parameters = {} if parameters is None else parameters
         delimiter = parameters.get("delimiter")
         if delimiter is None:
-            delimiter = "\t" if file_path.endswith(".tsv") else self.default_separator
+            delimiter = "\t" if file_path.lower().endswith(".tsv") else self.default_separator
         encoding, encoding_warning = self.__get_encoding(file_path, parameters)
         df = pd.read_csv(file_path, sep=delimiter, header=None, encoding=encoding, dtype="string", keep_default_na=False)
         table_metadata = TableMetadata(page_id=0)
