@@ -4,14 +4,12 @@ from abc import ABCMeta, abstractmethod
 from typing import TYPE_CHECKING
 
 from tdm import TalismanDocument
-from typing_extensions import Self
 
 from dedoc_future.abstract import AbstractProcessor, ContainerSpec, ImmutableBaseModel, ProcessorResult, ResourceProfile
 from dedoc_future.abstract.modules import AbstractModule
 from dedoc_future.abstract.modules.task_module import TaskModule
 
 if TYPE_CHECKING:
-    from dedoc_future.configs.deploy_time import DeployConfig
     from dedoc_future.configs.runtime import RuntimeConfig
 
 
@@ -36,6 +34,12 @@ class SimpleModule(TaskModule[TalismanDocument, ProcessorResult], metaclass=ABCM
         """
         ...
 
+    def set_processor(self, processor: AbstractProcessor) -> None:
+        if not isinstance(processor, self.processor_type()):
+            raise RuntimeError(f"Processor type does not correspond the module `{self.name}`")
+
+        self._processor = processor
+
     @classmethod
     def container_spec(cls) -> ContainerSpec:
         return cls.processor_type().container_spec()
@@ -55,15 +59,9 @@ class SimpleModule(TaskModule[TalismanDocument, ProcessorResult], metaclass=ABCM
     def runtime_schema(self) -> type[ImmutableBaseModel]:
         return self.processor_type().config_spec().runtime_schema
 
-    def materialize(self, deploy_config: DeployConfig, *, strict: bool = False) -> Self:
-        self._processor = self.processor_type().get(getattr(deploy_config, self.name, ImmutableBaseModel()))
-        return self
-
     def resolve(self, document: TalismanDocument, params: RuntimeConfig) -> tuple[AbstractModule, ...]:
-        if self._processor is None:
-            raise RuntimeError(f"Processor is not set for `{self.name}` module")
         container = self.container_spec().build(document)
-        if self._processor.can_process(container, params.for_module(self.name)):
+        if self.processor_type().can_process(container, params.for_module(self.name)):
             return (self,)
         return ()
 

@@ -41,7 +41,8 @@ class MarkerProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel])
     def from_config(cls, config: ImmutableBaseModel) -> MarkerProcessor:
         return cls()
 
-    def can_process(self, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return True
 
     def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
@@ -68,15 +69,23 @@ class MarkerModule(SimpleModule):
         return MarkerProcessor
 
 
+# the processor types are stable classes: the worker builds the processor singleton from the type
+# and set_processor checks the instance against it (a fresh class per call would fail both)
+class _MarkerA(MarkerProcessor):
+    def __init__(self) -> None:
+        super().__init__(marker="a")
+
+
+class _MarkerB(MarkerProcessor):
+    def __init__(self) -> None:
+        super().__init__(marker="b")
+
+
 class MarkerAModule(SimpleModule):
     name = "marker_a"
 
     @classmethod
     def processor_type(cls) -> type[AbstractProcessor]:
-        class _MarkerA(MarkerProcessor):
-            def __init__(self) -> None:
-                super().__init__(marker="a")
-
         return _MarkerA
 
 
@@ -85,10 +94,6 @@ class MarkerBModule(SimpleModule):
 
     @classmethod
     def processor_type(cls) -> type[AbstractProcessor]:
-        class _MarkerB(MarkerProcessor):
-            def __init__(self) -> None:
-                super().__init__(marker="b")
-
         return _MarkerB
 
 
@@ -111,7 +116,8 @@ class FailProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
     def from_config(cls, config: ImmutableBaseModel) -> FailProcessor:
         return cls()
 
-    def can_process(self, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return True
 
     def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
@@ -145,7 +151,8 @@ class SkipProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
     def from_config(cls, config: ImmutableBaseModel) -> SkipProcessor:
         return cls()
 
-    def can_process(self, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return False
 
     def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
@@ -181,7 +188,8 @@ class UnavailableProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseMo
     def from_config(cls, config: ImmutableBaseModel) -> UnavailableProcessor:
         return cls()
 
-    def can_process(self, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return True
 
     def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:

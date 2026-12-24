@@ -30,7 +30,7 @@ def run_pipeline(file_path: str, params: dict | None = None) -> tuple[Processing
     file_node = FileNode(content=str(file_path))
     doc = DefaultDocumentFactory.create_document().with_nodes([file_node]).with_main_root(file_node)
 
-    with WorkerPools(use_process_pool=False) as workers:
+    with WorkerPools(config.deploy_config, cpu_workers=2) as workers:
         return Orchestrator(config, workers).run(doc, params or {}), file_node
 
 

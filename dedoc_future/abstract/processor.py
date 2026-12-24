@@ -92,8 +92,9 @@ class AbstractProcessor(Generic[_Config, _DeployConfig], metaclass=ABCMeta):
             cls._instance = cls.from_config(config)
         return cls._instance
 
+    @classmethod
     @abstractmethod
-    def can_process(self, data: TalismanDocument, config: _Config) -> bool:
+    def can_process(cls, data: TalismanDocument, config: _Config) -> bool:
         """
         Predicate function that returns whether the processor needs to be executed.
 

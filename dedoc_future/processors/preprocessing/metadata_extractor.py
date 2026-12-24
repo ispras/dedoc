@@ -30,7 +30,8 @@ class MetadataExtractor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel
     def from_config(cls, config: ImmutableBaseModel) -> Self:
         return cls()
 
-    def can_process(self, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return True
 
     def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:

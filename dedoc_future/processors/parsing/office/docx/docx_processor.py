@@ -34,7 +34,8 @@ class DocxProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
     def from_config(cls, config: ImmutableBaseModel) -> Self:
         return cls()
 
-    def can_process(self, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return any(format_of_node(node) == "docx" for node in data.get_nodes(FileNode))
 
     def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:

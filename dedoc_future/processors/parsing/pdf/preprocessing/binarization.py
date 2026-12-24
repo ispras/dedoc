@@ -55,7 +55,8 @@ class Binarizer(AbstractProcessor[ImmutableBaseModel, BinarizerConfig]):
     def from_config(cls, config: BinarizerConfig) -> Self:
         return cls(binarizer=AdaptiveBinarizer(block_size=config.block_size, delta=config.delta))
 
-    def can_process(self, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return any(page_image_node(data, node) is not None for node in data.get_nodes(PageNode))
 
     def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:

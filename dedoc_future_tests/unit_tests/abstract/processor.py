@@ -1,12 +1,12 @@
-from types import SimpleNamespace
 from unittest import TestCase
 
-from tdm import TalismanDocument
+from tdm import DefaultDocumentFactory, TalismanDocument
 from typing_extensions import Self
 
 from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ProcessorResult, ResourceProfile
 from dedoc_future.abstract.modules import SimpleModule
 from dedoc_future.datamodel.nodes.page import PageNode
+from dedoc_future.execution.worker_pools import ProcessorInitializer
 
 
 def _processor_class() -> tuple[type[AbstractProcessor], list]:
@@ -32,7 +32,8 @@ def _processor_class() -> tuple[type[AbstractProcessor], list]:
             instances.append(instance)
             return instance
 
-        def can_process(self, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+        @classmethod
+        def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
             return True
 
         def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
@@ -72,7 +73,7 @@ class TestProcessorSingleton(TestCase):
         self.assertEqual(1, len(instances_a))
         self.assertEqual(1, len(instances_b))
 
-    def test_module_materialize_uses_the_singleton(self) -> None:
+    def test_processor_initializer_caches_the_processor(self) -> None:
         processor_type, instances = _processor_class()
 
         class _Module(SimpleModule):
@@ -82,10 +83,14 @@ class TestProcessorSingleton(TestCase):
             def processor_type(cls) -> type[AbstractProcessor]:
                 return processor_type
 
-        deploy = SimpleNamespace(singleton_module=ImmutableBaseModel())
-        first = _Module().materialize(deploy)
-        second = _Module().materialize(deploy)
+        # the initializer receives the whole deploy config dump (the non-module fields like root_module are ignored)
+        initializer = ProcessorInitializer({"root_module": "test_root", "singleton_module": {}})
+        doc = DefaultDocumentFactory.create_document()
+        first, second = _Module(), _Module()
 
-        # two modules of the same type share one processor instance
+        initializer.run_module(first, doc, ImmutableBaseModel())
+        initializer.run_module(second, doc, ImmutableBaseModel())
+
+        # two modules of the same type share one processor instance (built once per initializer)
         self.assertIs(first._processor, second._processor)
         self.assertEqual(1, len(instances))

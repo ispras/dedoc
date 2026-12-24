@@ -38,7 +38,7 @@ class SystemConfig:
         *,
         modules: Mapping[ModuleId, AbstractModule],
         graph: DiGraph,
-        deploy_config: DeployConfig | None = None,
+        deploy_config: DeployConfig,
         runtime_config_type: type[RuntimeConfig],
     ) -> None:
         """
@@ -53,6 +53,10 @@ class SystemConfig:
 
         self._module2split, self._split2modules = _processing_contexts(self._modules, graph)
         self._skip_subtrees = _skip_subtrees(self._modules)  # the subtree of every skippable module: what is skipped with it
+
+    @property
+    def deploy_config(self) -> DeployConfig:
+        return self._deploy_config
 
     # ---- construction ----
 

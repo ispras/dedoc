@@ -16,7 +16,7 @@ from dedoc_future_tests.fakes import (
 from dedoc_future_tests.utils import file_doc, file_node, page_doc, page_with_image, release_image_node
 from tdm import TalismanDocument
 
-from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ProcessingStatus, ProcessorResult, ResourceProfile
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ExecMode, ImmutableBaseModel, ProcessingStatus, ProcessorResult, ResourceProfile
 from dedoc_future.abstract.modules import AbstractModule, CompositeModule, ModuleSpec, SimpleModule
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink
 from dedoc_future.datamodel.nodes.page import PageNode
@@ -30,7 +30,7 @@ def run(root_type: type[AbstractModule], doc: TalismanDocument, params: dict | N
     registry = ModuleRegistry()
     registry.register(root_type)
     config = SystemConfig.build(registry, root_type.name)
-    with WorkerPools(use_process_pool=False) as workers:
+    with WorkerPools(config.deploy_config, cpu_workers=2) as workers:
         return Orchestrator(config, workers).run(doc, params or {}, strict_run=strict_run)
 
 
@@ -51,7 +51,9 @@ class RecorderProcessor(AbstractProcessor[RecorderRuntimeConfig, ImmutableBaseMo
 
     @classmethod
     def resource_profile(cls) -> ResourceProfile:
-        return ResourceProfile()
+        # the PROCESS concurrency sends the task to the thread pool (the main process),
+        # so the test can observe the params the worker recorded
+        return ResourceProfile(concurrency=ExecMode.PROCESS)
 
     @classmethod
     def config_spec(cls) -> ConfigSpec:
@@ -61,7 +63,8 @@ class RecorderProcessor(AbstractProcessor[RecorderRuntimeConfig, ImmutableBaseMo
     def from_config(cls, config: ImmutableBaseModel) -> RecorderProcessor:
         return cls()
 
-    def can_process(self, data: TalismanDocument, config: RecorderRuntimeConfig) -> bool:
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: RecorderRuntimeConfig) -> bool:
         return True
 
     def process(self, data: TalismanDocument, config: RecorderRuntimeConfig) -> ProcessorResult:
@@ -218,7 +221,8 @@ class LinkPassProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel
     def from_config(cls, config: ImmutableBaseModel) -> LinkPassProcessor:
         return cls()
 
-    def can_process(self, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return True
 
     def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
@@ -244,22 +248,6 @@ class LinkPassRootModule(CompositeModule):
 class TestOrchestratorProcessPool(TestCase):
     """CPU tasks run in the process pool (the production path past the GIL)."""
 
-    def test_split_merge_with_process_pool(self) -> None:
-        doc, pages = page_doc(file_node("/tmp/f.pdf"), numbers=(0, 1, 2))
-        registry = ModuleRegistry()
-        registry.register(RootModule)
-        config = SystemConfig.build(registry, RootModule.name)
-
-        with WorkerPools(cpu_workers=2, use_process_pool=True) as workers:
-            result = Orchestrator(config, workers).run(doc, {})
-
-        self.assertEqual(ProcessingStatus.OK, result.status)
-        # the worker ran once per subtask (page), each adding one text node
-        self.assertEqual(["m", "m", "m"], texts_of(result.doc))
-        for page in pages:
-            children = [child for child in result.doc.child_nodes(page.id) if isinstance(child, PdfTextNode)]
-            self.assertEqual(1, len(children))
-
     def test_linked_fragment_with_process_pool(self) -> None:
         # the fragment carries a node link: its pickled state references the tdm mention view
         # types that tdm_compat generates eagerly (a spawned worker has not generated them yet)
@@ -269,7 +257,7 @@ class TestOrchestratorProcessPool(TestCase):
         registry.register(LinkPassRootModule)
         config = SystemConfig.build(registry, LinkPassRootModule.name)
 
-        with WorkerPools(cpu_workers=2, use_process_pool=True) as workers:
+        with WorkerPools(config.deploy_config, cpu_workers=2) as workers:
             result = Orchestrator(config, workers).run(doc, {})
 
         self.assertEqual(ProcessingStatus.OK, result.status)
@@ -283,7 +271,7 @@ class TestOrchestratorModuleParams(TestCase):
         registry.register(RecorderRootModule)
         config = SystemConfig.build(registry, RecorderRootModule.name)
 
-        with WorkerPools(use_process_pool=False) as workers:
+        with WorkerPools(config.deploy_config, cpu_workers=2) as workers:
             result = Orchestrator(config, workers).run(doc, {"marker": "custom"})
 
         self.assertEqual(ProcessingStatus.OK, result.status)

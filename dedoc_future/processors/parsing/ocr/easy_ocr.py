@@ -56,7 +56,8 @@ class EasyOcr(AbstractProcessor[OcrConfig, ImmutableBaseModel]):
     def from_config(cls, config: ImmutableBaseModel) -> Self:
         return cls()
 
-    def can_process(self, data: TalismanDocument, config: OcrConfig) -> bool:
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: OcrConfig) -> bool:
         return any(page_image_node(data, node) is not None for node in data.get_nodes(PageNode))
 
     def _reader(self, language: tuple[str, ...]) -> "easyocr.Reader":

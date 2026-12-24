@@ -66,7 +66,8 @@ class PagesCreator(AbstractProcessor[PdfBaseConfig, ImmutableBaseModel]):
     def from_config(cls, config: ImmutableBaseModel) -> Self:
         return cls()
 
-    def can_process(self, data: TalismanDocument, config: PdfBaseConfig) -> bool:
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: PdfBaseConfig) -> bool:
         return any(
             node.metadata.need_parse and format_of_node(node) in PAGE_FORMATS
             for node in data.get_nodes(FileNode)

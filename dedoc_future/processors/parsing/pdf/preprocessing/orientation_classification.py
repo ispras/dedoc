@@ -56,7 +56,8 @@ class OrientationClassification(AbstractProcessor[ImmutableBaseModel, Orientatio
         model_path = config.model_path or ARTIFACTS["orientation_classifier"].download()
         return cls(model_path=model_path)
 
-    def can_process(self, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return any(page_image_node(data, node) is not None for node in data.get_nodes(PageNode))
 
     def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:

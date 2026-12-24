@@ -61,7 +61,7 @@ class Orchestrator:
         try:
             while True:
                 for task in plan.ready():
-                    future = self._workers.pool_for(task.module.resource_profile()).submit(task.module.run, task.data, task.params)
+                    future = self._workers.submit(task)
                     self._inflight[future] = task
                 if not self._inflight:
                     if plan.complete:
