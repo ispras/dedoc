@@ -5,7 +5,7 @@ from unittest import TestCase
 from pydantic import Field, ValidationError
 from tdm import TalismanDocument
 
-from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ProcessorResult, ResourceProfile
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ResourceProfile
 from dedoc_future.abstract.modules import SimpleModule
 from dedoc_future.configs.runtime import RuntimeConfig
 from dedoc_future.datamodel.nodes.page import PageNode
@@ -42,8 +42,8 @@ def _fake_processor(schema: type[ImmutableBaseModel]) -> type[AbstractProcessor]
         def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
             return True
 
-        def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
-            return ProcessorResult(doc=data)
+        def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
+            return data
 
     return _Processor
 

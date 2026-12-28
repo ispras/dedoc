@@ -6,7 +6,7 @@ from pathlib import Path
 from tdm import TalismanDocument
 from typing_extensions import Self
 
-from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ProcessorResult, ResourceProfile
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ResourceProfile
 from dedoc_future.datamodel.nodes.file import FileNode
 from dedoc_future.helpers.formats import splitext_
 
@@ -34,7 +34,7 @@ class MetadataExtractor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel
     def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return True
 
-    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
         updated = []
         for node in data.get_nodes(FileNode):
             stat = os.stat(node.content)
@@ -50,4 +50,4 @@ class MetadataExtractor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel
             )
             updated.append(replace(node, metadata=metadata))
 
-        return ProcessorResult(doc=data.with_nodes(updated) if updated else data)
+        return data.with_nodes(updated) if updated else data

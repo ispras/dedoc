@@ -9,6 +9,7 @@ from tdm import TalismanDocument
 
 from dedoc_future.abstract.config import ImmutableBaseModel
 from dedoc_future.datamodel.node_links.page_image import PageOriginalImageNodeLink
+from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode, PageNodeWrapper
 from dedoc_future.helpers.page_image import page_image_node
 
@@ -30,11 +31,11 @@ class TestSkewCorrection(TestCase):
 
     def _process(self, file_path: Path, page_number: int) -> tuple[TalismanDocument, PageNode]:
         doc, page, original_image_node = page_with_image(file_node(str(file_path)), cv2.imread(str(file_path)), number=page_number)
-        self._refs.append(original_image_node.blob_ref())
 
         result = self.processor.process(doc, ImmutableBaseModel())
-        self._refs.extend(result.new_blobs.values())
-        return result.doc, page
+        # the result carries both the surviving original image and the new corrected one
+        self._refs.extend(node.blob_ref() for node in result.get_nodes(ImageBlobRefNode))
+        return result, page
 
     def test_skew_correction(self) -> None:
         page2angle = {1: 3.0, 2: -1.0, 3: 7.0, 4: 0.0}

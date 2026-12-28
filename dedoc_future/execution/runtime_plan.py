@@ -6,10 +6,10 @@ from __future__ import annotations
 from typing import Mapping, Sequence, TYPE_CHECKING
 
 from tdm import TalismanDocument
+from tdm.abstract.datamodel import AbstractNode
 
 from dedoc_future.abstract import TaskStatus
 from dedoc_future.abstract.modules import AbstractModule, AutoModule, CompositeModule, MergeModule, ModuleId, SplitModule, TaskModule
-from dedoc_future.abstract.processor import ProcessorResult
 from dedoc_future.errors.config import ConfigError
 from dedoc_future.execution.context_tree import ContextId, ContextNode, ContextTree
 from dedoc_future.execution.document_state import DocumentState
@@ -92,14 +92,17 @@ class RuntimePlan:
                     progress = True
         return tuple(tasks)
 
-    def on_result(self, task: Task, result: ProcessorResult | TalismanDocument | tuple[TalismanDocument, ...]) -> None:
+    def on_result(self, task: Task, result: TalismanDocument | tuple[TalismanDocument, ...]) -> tuple[list[AbstractNode], list[AbstractNode]]:
         """
         Feed the result of a finished task back into the plan: a split result opens the sublane contexts for its subtasks.
+
+        :return: the ``(added, removed)`` nodes the result applied to the document state (an empty delta for a split).
         """
         ctx_id, module_id = task.context_id, task.module.instance_id
         if isinstance(task.module, SplitModule):
             result: tuple[TalismanDocument, ...]
             self._specs.open_sublanes(ctx_id, module_id, result)
+            delta: tuple[list[AbstractNode], list[AbstractNode]] = ([], [])
         elif isinstance(task.module, MergeModule):
             result: TalismanDocument
             # the merge owns exactly the nodes of its subtasks (captured at dispatch, when the sublanes are settled):
@@ -107,12 +110,12 @@ class RuntimePlan:
             subtask_docs: tuple[TalismanDocument, ...] = task.data
             scope = frozenset(node_id for subtask_doc in subtask_docs for node_id in subtask_doc.id2node)
             state = self._specs.context_document(ctx_id)
-            state.apply(state.doc, scope, result, merge=True)
+            delta = state.apply(state.doc, scope, result, merge=True)
         else:
-            result: ProcessorResult
-            self._specs.context_document(ctx_id).apply(task.data, frozenset(task.data.id2node), result.doc)
+            delta = self._specs.context_document(ctx_id).apply(task.data, frozenset(task.data.id2node), result)
 
         self._specs.mark(ctx_id, module_id, TaskStatus.DONE)
+        return delta
 
     # ---- settling ----
 

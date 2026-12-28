@@ -3,7 +3,7 @@ from unittest import TestCase
 from tdm import DefaultDocumentFactory, TalismanDocument
 from typing_extensions import Self
 
-from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ProcessorResult, ResourceProfile
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ResourceProfile
 from dedoc_future.abstract.modules import SimpleModule
 from dedoc_future.datamodel.nodes.page import PageNode
 from dedoc_future.execution.worker_pools import ProcessorInitializer
@@ -36,8 +36,8 @@ def _processor_class() -> tuple[type[AbstractProcessor], list]:
         def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
             return True
 
-        def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
-            return ProcessorResult(doc=data)
+        def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
+            return data
 
     return _Processor, instances
 

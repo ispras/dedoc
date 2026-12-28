@@ -7,19 +7,8 @@ from tdm import TalismanDocument
 from tdm.datamodel.mentions import NodeMention
 from typing_extensions import Self
 
-from dedoc_future.abstract import (
-    AbstractProcessor,
-    BlobRef,
-    ConfigSpec,
-    ContainerSpec,
-    ExecMode,
-    ImmutableBaseModel,
-    ProcessorResult,
-    Resource,
-    ResourceProfile,
-)
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ExecMode, ImmutableBaseModel, Resource, ResourceProfile
 from dedoc_future.configs.pdf_base import PdfBaseConfig
-from dedoc_future.datamodel.metadata.image import ImageMetadata
 from dedoc_future.datamodel.metadata.page import PageMetadata
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink, PageOriginalImageNodeLink
 from dedoc_future.datamodel.nodes.file import FileNode
@@ -73,29 +62,17 @@ class PagesCreator(AbstractProcessor[PdfBaseConfig, ImmutableBaseModel]):
             for node in data.get_nodes(FileNode)
         )
 
-    def process(self, data: TalismanDocument, config: PdfBaseConfig) -> ProcessorResult:
+    def process(self, data: TalismanDocument, config: PdfBaseConfig) -> TalismanDocument:
         new_nodes: list[PageNode | ImageBlobRefNode] = []
         new_links: list[PageImageNodeLink | PageOriginalImageNodeLink] = []
         structure: dict[PageNode | FileNode, list[PageNode | ImageBlobRefNode]] = defaultdict(list)
-        new_blobs: dict[str, BlobRef] = {}
 
         for node in data.get_nodes(FileNode):
             if not node.metadata.need_parse or format_of_node(node) not in PAGE_FORMATS:
                 continue
 
             if format_of_node(node) == "image":
-                image = cv2.imread(node.content)
-                ref = BlobRef.create(image)
-                new_blobs[ref.blob_id] = ref
-                image_node = ImageBlobRefNode(
-                    content=ref.blob_id,
-                    metadata=ImageMetadata(
-                        height=image.shape[0],
-                        width=image.shape[1],
-                        channels=image.shape[2],
-                        dtype=image.dtype.name,
-                    ),
-                )
+                image_node = ImageBlobRefNode.from_image(cv2.imread(node.content))
                 page = PageNode(metadata=PageMetadata(number=0))
                 new_nodes += [page, image_node]
                 new_links.append(PageImageNodeLink(source=NodeMention(node=page), target=NodeMention(node=image_node)))
@@ -111,10 +88,10 @@ class PagesCreator(AbstractProcessor[PdfBaseConfig, ImmutableBaseModel]):
                     structure[node].append(page)
 
         if not new_nodes:
-            return ProcessorResult(doc=data)
+            return data
 
         doc = data.with_nodes(new_nodes)
         doc = doc.with_structure(dict(structure))
         if new_links:
             doc = doc.with_node_links(new_links)
-        return ProcessorResult(doc=doc, new_blobs=new_blobs)
+        return doc

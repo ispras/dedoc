@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from tdm import TalismanDocument
 
-from dedoc_future.abstract import AbstractProcessor, ContainerSpec, ImmutableBaseModel, ProcessorResult, ResourceProfile
+from dedoc_future.abstract import AbstractProcessor, ContainerSpec, ImmutableBaseModel, ResourceProfile
 from dedoc_future.abstract.modules import AbstractModule
 from dedoc_future.abstract.modules.task_module import TaskModule
 
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from dedoc_future.configs.runtime import RuntimeConfig
 
 
-class SimpleModule(TaskModule[TalismanDocument, ProcessorResult], metaclass=ABCMeta):
+class SimpleModule(TaskModule[TalismanDocument, TalismanDocument], metaclass=ABCMeta):
     """
     A module that wraps a single :class:`~dedoc_future.abstract.AbstractProcessor`.
 
@@ -65,7 +65,7 @@ class SimpleModule(TaskModule[TalismanDocument, ProcessorResult], metaclass=ABCM
             return (self,)
         return ()
 
-    def run(self, data: TalismanDocument, params: ImmutableBaseModel) -> ProcessorResult:
+    def run(self, data: TalismanDocument, params: ImmutableBaseModel) -> TalismanDocument:
         if self._processor is None:
             raise RuntimeError(f"Processor is not set for `{self.name}` module")
         return self._processor.process(data, params)

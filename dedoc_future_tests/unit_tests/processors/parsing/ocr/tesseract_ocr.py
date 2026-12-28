@@ -46,13 +46,13 @@ class TestTesseractOcr(TestCase):
         doc, page, image_node = self._page_doc()
         result = self.processor.process(doc, OcrConfig(language=["rus"]))
 
-        updated = result.doc.id2node[page.id]
+        updated = result.id2node[page.id]
         self.assertTrue(PageNodeWrapper.wrap(updated).text_layer)
 
-        # the page image blob is the last thing it is needed for: the processor consumes it
-        self.assertEqual([image_node.content], result.consumed_blobs)
+        # the page image node keeps its reference: the engine frees the blob only when the node is removed
+        self.assertIn(image_node.id, result.id2node)
 
-        texts = [node for node in result.doc.child_nodes(updated) if isinstance(node, PdfTextNode)]
+        texts = [node for node in result.child_nodes(updated) if isinstance(node, PdfTextNode)]
         self.assertGreater(len(texts), 0)
         for text in texts:
             self.assertTrue(text.content.strip())
@@ -62,6 +62,6 @@ class TestTesseractOcr(TestCase):
         doc = doc.with_nodes([PageNodeWrapper.wrap(page).set_angle(90.0)])
 
         result = self.processor.process(doc, OcrConfig(language=["rus"]))
-        updated = PageNodeWrapper.wrap(result.doc.id2node[page.id])
+        updated = PageNodeWrapper.wrap(result.id2node[page.id])
         self.assertEqual(90.0, updated.angle)
         self.assertTrue(updated.text_layer)

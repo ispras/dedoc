@@ -19,7 +19,7 @@ class TestDocxProcessor(TestCase):
         self.assertTrue(self.processor.can_process(doc, ImmutableBaseModel()))
 
         result = self.processor.process(doc, ImmutableBaseModel())
-        texts = list(result.doc.child_nodes(file_node))
+        texts = list(result.child_nodes(file_node))
         self.assertEqual(3, len(texts))
         for text in texts:
             self.assertIsInstance(text, TextNode)
@@ -38,4 +38,4 @@ class TestDocxProcessor(TestCase):
         self.assertFalse(self.processor.can_process(doc, ImmutableBaseModel()))
 
         result = self.processor.process(doc, ImmutableBaseModel())
-        self.assertIs(result.doc, doc)
+        self.assertIs(result, doc)

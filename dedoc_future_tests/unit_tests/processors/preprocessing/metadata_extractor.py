@@ -17,7 +17,7 @@ class TestMetadataExtractor(TestCase):
     def _process(self, file_path: Path) -> FileNode:
         doc, file_node = file_doc(str(file_path))
         result = self.processor.process(doc, ImmutableBaseModel())
-        return result.doc.id2node[file_node.id]
+        return result.id2node[file_node.id]
 
     def test_pdf(self) -> None:
         file_path = self.data_path / "pdf_with_text_layer" / "example.pdf"
@@ -45,4 +45,4 @@ class TestMetadataExtractor(TestCase):
 
         doc = DefaultDocumentFactory.create_document()
         result = self.processor.process(doc, ImmutableBaseModel())
-        self.assertIs(result.doc, doc)
+        self.assertIs(result, doc)

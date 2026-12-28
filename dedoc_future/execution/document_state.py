@@ -25,7 +25,9 @@ class DocumentState:
         with self._lock:
             return self._doc
 
-    def apply(self, input_doc: TalismanDocument, scope: frozenset[NodeId], result_doc: TalismanDocument, *, merge: bool = False) -> None:
+    def apply(
+        self, input_doc: TalismanDocument, scope: frozenset[NodeId], result_doc: TalismanDocument, *, merge: bool = False,
+    ) -> tuple[list[AbstractNode], list[AbstractNode]]:
         """
         Merge a task result into the shared document.
 
@@ -42,6 +44,7 @@ class DocumentState:
         :param scope: ids of the nodes the task was given (for a merge: the subtask nodes).
         :param result_doc: the document the task returned.
         :param merge: the result is a merge of subtask documents (union removal semantics).
+        :return: the ``(added, removed)`` nodes the result applied to the shared document.
         """
         with self._lock:
             doc = self._doc
@@ -93,6 +96,8 @@ class DocumentState:
                 doc = doc.with_node_links(links, update=True)
 
             self._doc = doc
+
+            return added, [input_doc.get_node(node_id) for node_id in sorted(removed)]
 
     # ---- internals ----
 

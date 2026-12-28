@@ -2,7 +2,7 @@ from tdm import TalismanDocument
 from tdm.datamodel.nodes import TextNode
 from typing_extensions import Self
 
-from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ProcessorResult, ResourceProfile
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ResourceProfile
 from dedoc_future.datamodel.nodes.file import FileNode
 from dedoc_future.helpers.formats import format_of_node
 
@@ -38,7 +38,7 @@ class DocxProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
     def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return any(format_of_node(node) == "docx" for node in data.get_nodes(FileNode))
 
-    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
         from docx import Document
 
         new_nodes: list[TextNode] = []
@@ -58,4 +58,4 @@ class DocxProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
         doc = data.with_nodes(new_nodes) if new_nodes else data
         if structure:
             doc = doc.with_structure(structure)
-        return ProcessorResult(doc=doc)
+        return doc

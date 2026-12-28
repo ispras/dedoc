@@ -39,8 +39,7 @@ class TestOrientationClassification(TestCase):
         self._refs.append(image_node.blob_ref())
 
         result = self.processor.process(doc, ImmutableBaseModel())
-        # the page image is not consumed, only the angle is stored in the markup
-        self.assertEqual([], result.consumed_blobs)
-        node = PageNodeWrapper.wrap(result.doc.id2node[page.id])
+        # the page image is not touched, only the angle is stored in the markup
+        node = PageNodeWrapper.wrap(result.id2node[page.id])
         self.assertIsNotNone(node.angle)
         self.assertIn(node.angle, (0.0, 90.0, 180.0, 270.0))

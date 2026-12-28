@@ -4,7 +4,7 @@ from dedocutils.data_structures import BBox
 from tdm import TalismanDocument
 from typing_extensions import Self
 
-from dedoc_future.abstract import AbstractProcessor, BlobId, ConfigSpec, ContainerSpec, ImmutableBaseModel, ProcessorResult, Resource, ResourceProfile
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, Resource, ResourceProfile
 from dedoc_future.configs.ocr import OcrConfig
 from dedoc_future.datamodel.metadata.pdf_text import PdfTextMetadata
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink
@@ -21,8 +21,9 @@ class EasyOcr(AbstractProcessor[OcrConfig, ImmutableBaseModel]):
     Recognizes text on a page image with EasyOCR.
 
     EasyOCR returns line-level detections: one :class:`PdfTextNode` per detected line;
-    the page is marked as having a text layer. The page image is read from its blob,
-    and the blob is reported as consumed (the text is the last thing it is needed for).
+    the page is marked as having a text layer. The page image is only read from its blob:
+    the node keeps the reference, and the engine frees the blob when the node is removed
+    from the document or at the end of the run.
 
     The reader (and its model) is built once per language, on the first page that needs it:
     ``language`` is a runtime parameter, so it is not available when the processor is created.
@@ -69,19 +70,17 @@ class EasyOcr(AbstractProcessor[OcrConfig, ImmutableBaseModel]):
             reader = self._readers[language] = easyocr.Reader(list(language), verbose=False)
         return reader
 
-    def process(self, data: TalismanDocument, config: OcrConfig) -> ProcessorResult:
+    def process(self, data: TalismanDocument, config: OcrConfig) -> TalismanDocument:
         reader = self._reader(tuple(config.language))
 
         updated_pages: list[PageNode] = []
         new_texts: list[PdfTextNode] = []
         structure: dict[PageNode, list[PdfTextNode]] = {}
-        consumed_blobs: list[BlobId] = []
 
         for node in data.get_nodes(PageNode):
             image_node = page_image_node(data, node)
             if image_node is None:
                 continue
-            consumed_blobs.append(image_node.content)
             image = image_node.blob_ref().materialize()
 
             # update the page first: new nodes must reference the updated object,
@@ -113,4 +112,4 @@ class EasyOcr(AbstractProcessor[OcrConfig, ImmutableBaseModel]):
             doc = doc.with_nodes(updated_pages + new_texts)
         if structure:
             doc = doc.with_structure({node: texts for node, texts in structure.items() if texts})
-        return ProcessorResult(doc=doc, consumed_blobs=consumed_blobs)
+        return doc

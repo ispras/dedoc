@@ -2,7 +2,7 @@ from pydantic import Field
 from tdm import TalismanDocument
 from typing_extensions import Self
 
-from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ProcessorResult, Resource, ResourceProfile
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, Resource, ResourceProfile
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink
 from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode, PageNodeWrapper
@@ -60,7 +60,7 @@ class OrientationClassification(AbstractProcessor[ImmutableBaseModel, Orientatio
     def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return any(page_image_node(data, node) is not None for node in data.get_nodes(PageNode))
 
-    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
         import cv2
         from PIL import Image
 
@@ -77,4 +77,4 @@ class OrientationClassification(AbstractProcessor[ImmutableBaseModel, Orientatio
         angles = self._classifier.predict(images)
         updated = [page.set_angle(angle) for (page, _), angle in zip(pages_with_image, angles)]
 
-        return ProcessorResult(doc=data.with_nodes(updated) if updated else data)
+        return data.with_nodes(updated) if updated else data

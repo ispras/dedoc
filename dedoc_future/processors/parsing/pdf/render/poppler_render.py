@@ -10,18 +10,7 @@ from tdm import TalismanDocument
 from tdm.datamodel.mentions import NodeMention
 from typing_extensions import Self
 
-from dedoc_future.abstract import (
-    AbstractProcessor,
-    BlobRef,
-    ConfigSpec,
-    ContainerSpec,
-    ExecMode,
-    ImmutableBaseModel,
-    ProcessorResult,
-    Resource,
-    ResourceProfile,
-)
-from dedoc_future.datamodel.metadata.image import ImageMetadata
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ExecMode, ImmutableBaseModel, Resource, ResourceProfile
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink, PageOriginalImageNodeLink
 from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode
@@ -31,9 +20,8 @@ class PopplerRender(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
     """
     Renders the original image of a PDF page using poppler.
 
-    The rendered image is stored in a shared-memory blob, reported in the result
-    (``new_blobs``); the page is linked to the new image node both as its working
-    image and as its original image.
+    The rendered image is stored in a shared-memory blob; the page is linked to the new
+    image node both as its working image and as its original image.
     """
 
     @classmethod
@@ -64,11 +52,10 @@ class PopplerRender(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
             for node in data.get_nodes(PageNode)
         )
 
-    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
         new_nodes: list[ImageBlobRefNode] = []
         new_links: list[PageImageNodeLink | PageOriginalImageNodeLink] = []
         structure: dict[PageNode, list[ImageBlobRefNode]] = {}
-        new_blobs: dict[str, BlobRef] = {}
 
         for node in data.get_nodes(PageNode):
             if list(data.related_node_links(node, PageOriginalImageNodeLink)):
@@ -79,27 +66,16 @@ class PopplerRender(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
             output_file = os.path.join(tempfile.gettempdir(), f"dedoc_page{uuid.uuid4().hex}")
             images = convert_from_path(data.parent(node).content, first_page=page_num, last_page=page_num, output_file=output_file)
             image = cv2.cvtColor(np.array(images[0]), cv2.COLOR_RGB2BGR)
-
-            ref = BlobRef.create(image)
-            new_blobs[ref.blob_id] = ref
-            image_node = ImageBlobRefNode(
-                content=ref.blob_id,
-                metadata=ImageMetadata(
-                    height=image.shape[0],
-                    width=image.shape[1],
-                    channels=image.shape[2],
-                    dtype=image.dtype.name,
-                ),
-            )
+            image_node = ImageBlobRefNode.from_image(image)
             new_nodes.append(image_node)
             new_links.append(PageImageNodeLink(source=NodeMention(node=node), target=NodeMention(node=image_node)))
             new_links.append(PageOriginalImageNodeLink(source=NodeMention(node=node), target=NodeMention(node=image_node)))
             structure[node] = [image_node]
 
         if not new_nodes:
-            return ProcessorResult(doc=data)
+            return data
 
         doc = data.with_nodes(new_nodes)
         doc = doc.with_structure(structure)
         doc = doc.with_node_links(new_links)
-        return ProcessorResult(doc=doc, new_blobs=new_blobs)
+        return doc

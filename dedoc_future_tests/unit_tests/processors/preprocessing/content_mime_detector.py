@@ -19,7 +19,7 @@ class TestContentMimeDetector(TestCase):
     def _process(self, file_path: Path) -> FileNode:
         doc, file_node = file_doc(str(file_path))
         result = self.processor.process(doc, ImmutableBaseModel())
-        return result.doc.id2node[file_node.id]
+        return result.id2node[file_node.id]
 
     def test_pdf(self) -> None:
         node = self._process(self.data_path / "pdf_with_text_layer" / "example.pdf")

@@ -17,7 +17,7 @@ def page_image_node(doc: TalismanDocument, page: PageNode, link_type: type[PageI
     links = list(doc.related_node_links(page, link_type))
     if not links:
         return None
-    node = doc.id2node[links[0].target.node.id]
+    node = links[0].target.node
     return node if isinstance(node, ImageBlobRefNode) else None
 
 

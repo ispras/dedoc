@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 from abc import ABCMeta, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import ClassVar, Generic, TypeVar
 
 from tdm import TalismanDocument
 from typing_extensions import Self
 
-from dedoc_future.abstract.blob_ref import BlobId, BlobRef
 from dedoc_future.abstract.config import ImmutableBaseModel
 from dedoc_future.abstract.container_spec import ContainerSpec
 from dedoc_future.abstract.enums import ExecMode, Resource
@@ -26,25 +25,6 @@ class ResourceProfile:
 class ConfigSpec:
     runtime_schema: type[_Config] = ImmutableBaseModel
     deploy_schema: type[_DeployConfig] = ImmutableBaseModel
-
-
-@dataclass
-class ProcessorResult:
-    """
-    The result of a processor run.
-
-    Attributes
-    ----------
-    doc:
-        the document after processing.
-    new_blobs:
-        blobs created by the processor (e.g. a rendered page image stored in shared memory), keyed by blob id; reported to the engine for bookkeeping.
-    consumed_blobs:
-        ids of the blobs the processor read and that are no longer needed by the subsequent tasks.
-    """
-    doc: TalismanDocument
-    new_blobs: dict[BlobId, BlobRef] = field(default_factory=dict)
-    consumed_blobs: list[BlobId] = field(default_factory=list)
 
 
 class AbstractProcessor(Generic[_Config, _DeployConfig], metaclass=ABCMeta):
@@ -105,20 +85,21 @@ class AbstractProcessor(Generic[_Config, _DeployConfig], metaclass=ABCMeta):
         ...
 
     @abstractmethod
-    def process(self, data: TalismanDocument, config: _Config) -> ProcessorResult:
+    def process(self, data: TalismanDocument, config: _Config) -> TalismanDocument:
         """
-        Process the input data and return some result.
+        Process the input data and return the resulting document.
 
         Note on tdm semantics: ``document.with_nodes(nodes)`` re-inserts every node referenced by the given nodes, adopting the referenced objects as passed.
         So when updating a node and adding new nodes that reference it, the new nodes must reference the *updated* object and
         all nodes should be passed in a single``with_nodes`` call, otherwise the update is silently reverted.
 
-        Big data (page images) should not be kept in the document: store it in a shared-memory blob (see :mod:`dedoc_future.abstract.blob_ref`) and
-        report the references in :attr:`ProcessorResult.new_blobs` / :attr:`ProcessorResult.consumed_blobs`,
-        so the bytes are not pickled between worker processes.
+        Big data (page images) should not be kept in the document: store it in a shared-memory blob
+        (create the node with :meth:`~dedoc_future.datamodel.nodes.image.ImageBlobRefNode.from_image`) and
+        add it to the returned document, so the bytes are not pickled between worker processes.
+        The engine frees the blob when the node is removed from the document or at the end of the run.
 
         :param data: Data to process.
         :param config: Processing configuration.
-        :return: Processing result.
+        :return: The processed document.
         """
         ...

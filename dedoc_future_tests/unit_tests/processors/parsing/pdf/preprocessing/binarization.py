@@ -8,6 +8,7 @@ from dedoc_future_tests.utils import file_node, page_with_image
 
 from dedoc_future.abstract.config import ImmutableBaseModel
 from dedoc_future.datamodel.node_links.page_image import PageOriginalImageNodeLink
+from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
 from dedoc_future.helpers.page_image import page_image_node
 from dedoc_future.processors.parsing.pdf.preprocessing.binarization import Binarizer, BinarizerConfig
 
@@ -33,16 +34,15 @@ class TestBinarizer(TestCase):
         file_path = self.data_path / "scanned" / "01_МФО_Наклон.jpg"
         image = cv2.imread(str(file_path))
         doc, page, original_image_node = page_with_image(file_node(str(file_path)), image)
-        self._refs.append(original_image_node.blob_ref())
 
         result = self.processor.process(doc, ImmutableBaseModel())
-        self.assertEqual(1, len(result.new_blobs))
-        self.assertEqual([], result.consumed_blobs)
-        self._refs.extend(result.new_blobs.values())
+        # the result carries both the surviving original image and the new binarized one
+        self._refs.extend(node.blob_ref() for node in result.get_nodes(ImageBlobRefNode))
+        self.assertEqual(2, len(list(result.get_nodes(ImageBlobRefNode))))
 
         # the working image is replaced, the original image survives the run
-        working_image_node = page_image_node(result.doc, page)
-        original_image_node = page_image_node(result.doc, page, PageOriginalImageNodeLink)
+        working_image_node = page_image_node(result, page)
+        original_image_node = page_image_node(result, page, PageOriginalImageNodeLink)
         self.assertIsNotNone(working_image_node)
         self.assertIsNotNone(original_image_node)
         self.assertNotEqual(working_image_node.id, original_image_node.id)

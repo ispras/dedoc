@@ -7,7 +7,6 @@ from tdm.datamodel.mentions import NodeMention
 
 from dedoc_future.abstract.blob_ref import BlobRef
 from dedoc_future.datamodel.metadata.file import FileMetadata
-from dedoc_future.datamodel.metadata.image import ImageMetadata
 from dedoc_future.datamodel.metadata.page import PageMetadata
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink, PageOriginalImageNodeLink
 from dedoc_future.datamodel.nodes.file import FileNode
@@ -37,10 +36,8 @@ def page_doc(file: FileNode, numbers: Sequence[int] = (0,)) -> tuple[TalismanDoc
 
 def new_image_node(image: np.ndarray) -> tuple[ImageBlobRefNode, BlobRef]:
     """An image node with its shared-memory blob (``image``: a HxWx(3,) uint8 numpy array)."""
-    ref = BlobRef.create(image)
-    metadata = ImageMetadata(height=image.shape[0], width=image.shape[1], channels=image.shape[2], dtype=image.dtype.name)
-    node = ImageBlobRefNode(content=ref.blob_id, metadata=metadata)
-    return node, ref
+    node = ImageBlobRefNode.from_image(image)
+    return node, node.blob_ref()
 
 
 def page_with_image(file: FileNode, image: np.ndarray, number: int = 0) -> tuple[TalismanDocument, PageNode, ImageBlobRefNode]:

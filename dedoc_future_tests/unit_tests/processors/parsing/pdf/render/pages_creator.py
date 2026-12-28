@@ -29,8 +29,8 @@ class TestPagesCreator(TestCase):
     def _process(self, file_path: Path, config: PdfBaseConfig, **metadata: str | bool) -> tuple[TalismanDocument, FileNode]:
         doc, file_node = file_doc(str(file_path), **metadata)
         result = self.processor.process(doc, config)
-        self._refs.extend(result.new_blobs.values())
-        return result.doc, file_node
+        self._refs.extend(node.blob_ref() for node in result.get_nodes(ImageBlobRefNode))
+        return result, file_node
 
     def test_pdf(self) -> None:
         file_path = self.data_path / "pdf_with_text_layer" / "example.pdf"

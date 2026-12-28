@@ -12,7 +12,7 @@ from collections import defaultdict
 from dedocutils.data_structures import BBox
 from tdm import DefaultDocumentFactory, TalismanDocument
 
-from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ProcessorResult, ResourceProfile
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ResourceProfile
 from dedoc_future.abstract.modules import AbstractModule, AutoModule, ChooseModule, CompositeModule, MergeModule, ModuleSpec, SimpleModule, SplitModule
 from dedoc_future.datamodel.metadata.pdf_text import PdfTextMetadata
 from dedoc_future.datamodel.nodes.page import PageNode
@@ -45,7 +45,7 @@ class MarkerProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel])
     def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return True
 
-    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
         new_texts: list[PdfTextNode] = []
         structure: dict[PageNode, list[PdfTextNode]] = defaultdict(list)
         for node in data.get_nodes(PageNode):
@@ -58,7 +58,7 @@ class MarkerProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel])
             doc = doc.with_nodes(new_texts)
         if structure:
             doc = doc.with_structure(dict(structure))
-        return ProcessorResult(doc=doc)
+        return doc
 
 
 class MarkerModule(SimpleModule):
@@ -120,7 +120,7 @@ class FailProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
     def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return True
 
-    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
         raise RuntimeError("boom")
 
 
@@ -155,8 +155,8 @@ class SkipProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
     def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return False
 
-    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
-        return ProcessorResult(doc=data)
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
+        return data
 
 
 class SkipModule(SimpleModule):
@@ -192,8 +192,8 @@ class UnavailableProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseMo
     def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return True
 
-    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
-        return ProcessorResult(doc=data)
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
+        return data
 
 
 class UnavailableModule(SimpleModule):

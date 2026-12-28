@@ -8,7 +8,6 @@ from typing import Any, Mapping, TYPE_CHECKING
 from tdm import TalismanDocument
 
 from dedoc_future.abstract import ProcessingStatus
-from dedoc_future.abstract.processor import ProcessorResult
 from dedoc_future.errors.config import ConfigError
 from dedoc_future.execution.blob_registry import BlobRegistry
 from dedoc_future.execution.document_state import DocumentState
@@ -61,6 +60,7 @@ class Orchestrator:
         try:
             while True:
                 for task in plan.ready():
+                    blobs.acquire(task.data)
                     future = self._workers.submit(task)
                     self._inflight[future] = task
                 if not self._inflight:
@@ -81,13 +81,11 @@ class Orchestrator:
     def _on_completed(self, plan: RuntimePlan, blobs: BlobRegistry, future: Future) -> None:
         task = self._inflight.pop(future)
         result = future.result()  # raises on task failure, the run is then aborted
-        plan.on_result(task, result)
+        added, removed = plan.on_result(task, result)
 
-        if isinstance(result, ProcessorResult):
-            if result.new_blobs:
-                blobs.register(result.new_blobs)
-            for blob_id in result.consumed_blobs:
-                blobs.release(blob_id)
+        blobs.release(task.data)  # the task is done with the blobs of its input
+        blobs.register(added)  # the blobs the result introduced (refcount 1)
+        blobs.drop(removed)  # the document does not reference the removed nodes anymore
 
     def _abort(self) -> None:
         for future in list(self._inflight):

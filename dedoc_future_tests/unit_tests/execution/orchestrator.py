@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from multiprocessing import shared_memory
 from unittest import TestCase
 
 import numpy as np
@@ -15,10 +16,14 @@ from dedoc_future_tests.fakes import (
 )
 from dedoc_future_tests.utils import file_doc, file_node, page_doc, page_with_image, release_image_node
 from tdm import TalismanDocument
+from tdm.datamodel.mentions import NodeMention
 
-from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ExecMode, ImmutableBaseModel, ProcessingStatus, ProcessorResult, ResourceProfile
+from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ExecMode, ImmutableBaseModel, ProcessingStatus, ResourceProfile
+from dedoc_future.abstract.blob_ref import BlobRef
 from dedoc_future.abstract.modules import AbstractModule, CompositeModule, ModuleSpec, SimpleModule
+from dedoc_future.datamodel.metadata.page import PageMetadata
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink
+from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode
 from dedoc_future.datamodel.nodes.pdf_text import PdfTextNode
 from dedoc_future.execution import Orchestrator, ProcessingResult, WorkerPools
@@ -67,8 +72,8 @@ class RecorderProcessor(AbstractProcessor[RecorderRuntimeConfig, ImmutableBaseMo
     def can_process(cls, data: TalismanDocument, config: RecorderRuntimeConfig) -> bool:
         return True
 
-    def process(self, data: TalismanDocument, config: RecorderRuntimeConfig) -> ProcessorResult:
-        return ProcessorResult(doc=data)
+    def process(self, data: TalismanDocument, config: RecorderRuntimeConfig) -> TalismanDocument:
+        return data
 
 
 class RecorderModule(SimpleModule):
@@ -80,7 +85,7 @@ class RecorderModule(SimpleModule):
     def processor_type(cls) -> type[AbstractProcessor]:
         return RecorderProcessor
 
-    def run(self, data: TalismanDocument, params: ImmutableBaseModel) -> ProcessorResult:
+    def run(self, data: TalismanDocument, params: ImmutableBaseModel) -> TalismanDocument:
         received.append(params)
         return super().run(data, params)
 
@@ -225,8 +230,8 @@ class LinkPassProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel
     def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
         return True
 
-    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> ProcessorResult:
-        return ProcessorResult(doc=data)
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
+        return data
 
 
 class LinkPassModule(SimpleModule):
@@ -282,3 +287,161 @@ class TestOrchestratorModuleParams(TestCase):
         self.assertIsInstance(params, RecorderRuntimeConfig)
         self.assertNotIsInstance(params, config._runtime_config_type)
         self.assertEqual("custom", params.marker)
+
+
+#: the blob id the creator task made; the tasks run in the main process, so the checker sees it
+created_blob_id: str | None = None
+
+
+class BlobCreatorProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
+    """Adds a page with a new blob image (the id is passed to the checker through the module variable above)."""
+
+    @classmethod
+    def container_spec(cls) -> ContainerSpec:
+        return ContainerSpec(nodes=frozenset({PageNode}), links=frozenset({PageImageNodeLink}))
+
+    @classmethod
+    def resource_profile(cls) -> ResourceProfile:
+        # the PROCESS concurrency sends the task to the thread pool (the main process):
+        # the blob is created there (the Windows keeper lives there) and the checker sees the id
+        return ResourceProfile(concurrency=ExecMode.PROCESS)
+
+    @classmethod
+    def config_spec(cls) -> ConfigSpec:
+        return ConfigSpec()
+
+    @classmethod
+    def from_config(cls, config: ImmutableBaseModel) -> BlobCreatorProcessor:
+        return cls()
+
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+        return True
+
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
+        global created_blob_id
+        image = ImageBlobRefNode.from_image(np.zeros((8, 8, 3), dtype=np.uint8))
+        created_blob_id = image.content
+
+        page = PageNode(metadata=PageMetadata(number=0))
+        doc = data.with_nodes([page, image])
+        doc = doc.with_structure({page: [image]})
+        doc = doc.with_node_links([PageImageNodeLink(source=NodeMention(node=page), target=NodeMention(node=image))])
+        return doc
+
+
+class BlobRemoverProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
+    """Removes the page image node (the engine unpins the blob when the node is removed)."""
+
+    @classmethod
+    def container_spec(cls) -> ContainerSpec:
+        return ContainerSpec(nodes=frozenset({PageNode}), links=frozenset({PageImageNodeLink}))
+
+    @classmethod
+    def resource_profile(cls) -> ResourceProfile:
+        return ResourceProfile(concurrency=ExecMode.PROCESS)
+
+    @classmethod
+    def config_spec(cls) -> ConfigSpec:
+        return ConfigSpec()
+
+    @classmethod
+    def from_config(cls, config: ImmutableBaseModel) -> BlobRemoverProcessor:
+        return cls()
+
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+        return True
+
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
+        doc = data
+        for page in data.get_nodes(PageNode):
+            links = list(doc.related_node_links(page, PageImageNodeLink))
+            if links:
+                doc = doc.without_node_links(links)
+        for image in data.get_nodes(ImageBlobRefNode):
+            doc = doc.without_nodes([image.id], cascade=True)
+        return doc
+
+
+class BlobCheckerProcessor(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
+    """Fails the run while the created blob is still in shared memory."""
+
+    @classmethod
+    def container_spec(cls) -> ContainerSpec:
+        return ContainerSpec(nodes=frozenset({PageNode}))
+
+    @classmethod
+    def resource_profile(cls) -> ResourceProfile:
+        return ResourceProfile(concurrency=ExecMode.PROCESS)
+
+    @classmethod
+    def config_spec(cls) -> ConfigSpec:
+        return ConfigSpec()
+
+    @classmethod
+    def from_config(cls, config: ImmutableBaseModel) -> BlobCheckerProcessor:
+        return cls()
+
+    @classmethod
+    def can_process(cls, data: TalismanDocument, config: ImmutableBaseModel) -> bool:
+        return True
+
+    def process(self, data: TalismanDocument, config: ImmutableBaseModel) -> TalismanDocument:
+        try:
+            shm = shared_memory.SharedMemory(name=BlobRef.shm_name(created_blob_id))
+        except FileNotFoundError:
+            return data  # the engine released the blob mid-run
+        shm.close()
+        raise RuntimeError("the blob is still in shared memory: it was not released mid-run")
+
+
+class BlobCreatorModule(SimpleModule):
+    name = "blob_creator"
+
+    @classmethod
+    def processor_type(cls) -> type[AbstractProcessor]:
+        return BlobCreatorProcessor
+
+
+class BlobRemoverModule(SimpleModule):
+    name = "blob_remover"
+
+    @classmethod
+    def processor_type(cls) -> type[AbstractProcessor]:
+        return BlobRemoverProcessor
+
+
+class BlobCheckerModule(SimpleModule):
+    name = "blob_checker"
+
+    @classmethod
+    def processor_type(cls) -> type[AbstractProcessor]:
+        return BlobCheckerProcessor
+
+
+class BlobReleaseRootModule(CompositeModule):
+    """root: creator -> remover -> checker (the blob of one task is removed by the next one)."""
+
+    name = "blob_release_root"
+
+    @classmethod
+    def submodules(cls) -> tuple[ModuleSpec, ...]:
+        return (
+            ModuleSpec(BlobCreatorModule),
+            ModuleSpec(BlobRemoverModule, blockers=(BlobCreatorModule.name,)),
+            ModuleSpec(BlobCheckerModule, blockers=(BlobRemoverModule.name,)),
+        )
+
+
+class TestOrchestratorBlobLifecycle(TestCase):
+    def test_blob_released_mid_run(self) -> None:
+        global created_blob_id
+        created_blob_id = None
+
+        doc, _ = file_doc("/tmp/f.pdf")
+        result = run(BlobReleaseRootModule, doc)
+
+        # the checker only passes when the engine released the blob right after the remover removed its node
+        self.assertEqual(ProcessingStatus.OK, result.status, result.error)
+        self.assertIsNotNone(created_blob_id)

@@ -6,6 +6,7 @@ from dedoc_future_tests.utils import file_node, page_doc, page_with_image
 
 from dedoc_future.abstract import ImmutableBaseModel
 from dedoc_future.datamodel.node_links.page_image import PageOriginalImageNodeLink
+from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
 from dedoc_future.helpers.page_image import page_image_node
 
 
@@ -28,15 +29,16 @@ class TestPopplerRender(TestCase):
         doc, pages = page_doc(file, numbers=range(5))
         result = self.processor.process(doc, ImmutableBaseModel())
 
-        self.assertEqual(len(pages), len(result.new_blobs))
-        self._refs.extend(result.new_blobs.values())
+        image_nodes = list(result.get_nodes(ImageBlobRefNode))
+        self.assertEqual(len(pages), len(image_nodes))
+        self._refs.extend(node.blob_ref() for node in image_nodes)
 
         for page in pages:
-            image_node = page_image_node(result.doc, page)
+            image_node = page_image_node(result, page)
             self.assertIsNotNone(image_node, f"page {page.metadata.number} is not rendered")
-            self.assertIsNotNone(page_image_node(result.doc, page, PageOriginalImageNodeLink), f"page {page.metadata.number} has no original image")
+            self.assertIsNotNone(page_image_node(result, page, PageOriginalImageNodeLink), f"page {page.metadata.number} has no original image")
             # the image is a structure child of the page
-            self.assertEqual(image_node.id, result.doc.child_nodes(page.id)[0].id)
+            self.assertEqual(image_node.id, result.child_nodes(page.id)[0].id)
 
             image = image_node.blob_ref().materialize()
             self.assertEqual((2339, 1654, 3), image.shape)
@@ -50,5 +52,4 @@ class TestPopplerRender(TestCase):
 
         self.assertFalse(self.processor.can_process(doc, ImmutableBaseModel()))
         result = self.processor.process(doc, ImmutableBaseModel())
-        self.assertIs(result.doc, doc)
-        self.assertEqual({}, result.new_blobs)
+        self.assertIs(result, doc)

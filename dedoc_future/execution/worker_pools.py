@@ -3,10 +3,12 @@ from __future__ import annotations
 import os
 import threading
 from concurrent.futures import Executor, Future, ProcessPoolExecutor, ThreadPoolExecutor
+from multiprocessing.connection import Connection
 from types import TracebackType
 from typing import TYPE_CHECKING
 
 from dedoc_future.abstract import AbstractProcessor, ExecMode, Resource
+from dedoc_future.abstract import blob_ref
 from dedoc_future.abstract.modules import SimpleModule, TaskModule
 from dedoc_future.abstract.processor import ResourceProfile
 from dedoc_future.configs import DeployConfig
@@ -17,9 +19,11 @@ if TYPE_CHECKING:
 _proc_initializer: ProcessorInitializer | None = None
 
 
-def _init_process(config: dict) -> None:
+def _init_process(config: dict, blob_pipe: Connection | None) -> None:
     global _proc_initializer
     _proc_initializer = ProcessorInitializer(config)
+    # the worker reports the blob handles it transfers to the engine over this pipe (None where there is no transfer)
+    blob_ref.set_worker_blob_pipe(blob_pipe)
 
 
 def _run_in_process(module: TaskModule, data, params):  # noqa
@@ -72,12 +76,19 @@ class WorkerPools:
         cpu_workers = cpu_workers or max(1, (os.cpu_count() or 1) - 1)
         config = deploy_config.model_dump()
 
+        # on windows the process pool workers report the blob section handles they transfer to the engine over this pipe
+        # on other platforms there is no transfer and the pipe does not exist (both ends are None)
+        self._blob_pipe_recv, self._blob_pipe_send = blob_ref.create_blob_report_pipe()
+        blob_ref.set_engine_blob_pipe(self._blob_pipe_recv)
+
         self._pools: dict[str, Executor] = dict()
         self._pools[self._key(ResourceProfile(resource=Resource.GPU))] = ProcessPoolExecutor(
-            max_workers=gpu_workers, initializer=_init_process, initargs=(config,)
+            max_workers=gpu_workers, initializer=_init_process, initargs=(config, self._blob_pipe_send)
         )
         self._pools[self._key(ResourceProfile(concurrency=ExecMode.PROCESS))] = ThreadPoolExecutor(max_workers=cpu_workers)
-        self._pools[self._key(ResourceProfile())] = ProcessPoolExecutor(max_workers=cpu_workers, initializer=_init_process, initargs=(config,))
+        self._pools[self._key(ResourceProfile())] = ProcessPoolExecutor(
+            max_workers=cpu_workers, initializer=_init_process, initargs=(config, self._blob_pipe_send)
+        )
         self._thread_initializer = ProcessorInitializer(config)
 
     def pool_for(self, profile: ResourceProfile) -> Executor:
@@ -99,6 +110,13 @@ class WorkerPools:
         self._pools.clear()
         for pool in pools:
             pool.shutdown(wait=wait)
+
+        # the workers are gone: the blob handle report pipe is not needed anymore
+        blob_ref.set_engine_blob_pipe(None)
+        if self._blob_pipe_recv is not None:
+            self._blob_pipe_recv.close()
+        if self._blob_pipe_send is not None:
+            self._blob_pipe_send.close()
 
     def __enter__(self) -> WorkerPools:
         return self
