@@ -45,41 +45,49 @@ class Orchestrator:
     The per-subtask results live in the sublane states, opened by a split result; the parent document is updated by the merge result only.
 
     On the first task failure the run is aborted (in-flight tasks are cancelled).
+
+    A single orchestrator can be shared between threads: the run state (the plan, the blob registry, the in-flight tasks)
+    is local to each :meth:`run` call; the shared parts (the system config, the worker pools) are read-only during a run.
     """
 
-    def __init__(self, system_config: SystemConfig, workers: WorkerPools) -> None:
+    def __init__(self, system_config: SystemConfig, workers: WorkerPools, max_concurrent_sublanes: int | None = None) -> None:
+        """
+        :param max_concurrent_sublanes: the sublane limit of the runs (``None`` - twice the worker count).
+        """
         self._system_config = system_config
         self._workers = workers
-        self._inflight: dict[Future, Task] = {}
+        # the default limit: the sublane chains are sequential (each task is blocked by the previous one), so it bounds
+        # the in-flight tasks; twice the worker count keeps the pools busy with headroom for the transitions
+        self._sublane_limit = max_concurrent_sublanes if max_concurrent_sublanes is not None else 2 * self._workers.cpu_workers
 
     def run(self, document: TalismanDocument, runtime_params: Mapping[str, Any] | RuntimeConfig, *, strict_run: bool = True) -> ProcessingResult:
-        plan = self._system_config.bind(DocumentState(document), runtime_params, strict_run=strict_run)
+        plan = self._system_config.bind(DocumentState(document), runtime_params, strict_run=strict_run, max_concurrent_sublanes=self._sublane_limit)
         blobs = BlobRegistry()
-        self._inflight = {}
+        inflight: dict[Future, Task] = {}
 
         try:
             while True:
                 for task in plan.ready():
                     blobs.acquire(task.data)
                     future = self._workers.submit(task)
-                    self._inflight[future] = task
-                if not self._inflight:
+                    inflight[future] = task
+                if not inflight:
                     if plan.complete:
                         break
                     raise ConfigError("Execution deadlocked: no ready modules and no running tasks")
-                done, _ = wait(list(self._inflight), return_when=FIRST_COMPLETED)
+                done, _ = wait(list(inflight), return_when=FIRST_COMPLETED)
                 for future in done:
-                    self._on_completed(plan, blobs, future)
+                    self._on_completed(plan, blobs, inflight, future)
             return ProcessingResult(doc=plan.result, status=ProcessingStatus.OK)
         except Exception as exc:
-            self._abort()
+            self._abort(inflight)
             logger.exception("Processing failed", exc_info=exc)
             return ProcessingResult(doc=plan.result, status=ProcessingStatus.FAILED, error=str(exc))
         finally:
             blobs.shutdown()
 
-    def _on_completed(self, plan: RuntimePlan, blobs: BlobRegistry, future: Future) -> None:
-        task = self._inflight.pop(future)
+    def _on_completed(self, plan: RuntimePlan, blobs: BlobRegistry, inflight: dict[Future, Task], future: Future) -> None:
+        task = inflight.pop(future)
         result = future.result()  # raises on task failure, the run is then aborted
         added, removed = plan.on_result(task, result)
 
@@ -87,7 +95,7 @@ class Orchestrator:
         blobs.register(added)  # the blobs the result introduced (refcount 1)
         blobs.drop(removed)  # the document does not reference the removed nodes anymore
 
-    def _abort(self) -> None:
-        for future in list(self._inflight):
+    def _abort(self, inflight: dict[Future, Task]) -> None:
+        for future in list(inflight):
             future.cancel()
-        self._inflight.clear()
+        inflight.clear()

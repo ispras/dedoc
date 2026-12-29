@@ -16,9 +16,9 @@ if TYPE_CHECKING:
     from dedoc_future.configs.runtime import RuntimeConfig
 
 
-def options_config_schema(cls: type[AbstractModule], names: Sequence[str]) -> type[ImmutableBaseModel]:
+def options_config_schema(cls: type[AbstractModule], names: Sequence[str], default: bool = True) -> type[ImmutableBaseModel]:
     """
-    A config schema with a single boolean field per given name (default: ``True``, unknown fields are rejected).
+    A config schema with a single boolean field per given name (unknown fields are rejected).
 
     Used for the deploy/runtime schemas of modules with boolean options:
         - composite modules (optional submodules)
@@ -31,7 +31,7 @@ def options_config_schema(cls: type[AbstractModule], names: Sequence[str]) -> ty
         f"{cls.__name__}OptionsConfig",
         __base__=ImmutableBaseModel,
         __config__=ConfigDict(extra="forbid"),
-        **{name: (bool, Field(default=True, description=f"Use the `{name}` option")) for name in names},
+        **{name: (bool, Field(default=default, description=f"Use the `{name}` option")) for name in names},
     )
     return model
 

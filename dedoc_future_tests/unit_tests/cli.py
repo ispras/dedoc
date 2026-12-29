@@ -31,12 +31,15 @@ class TestCli(TestCase):
 
         self.assertIn("choose_ocr", schema["properties"])
         self.assertIn("tesseract_ocr", schema["properties"])
+        self.assertIn("global", schema["properties"])  # the global parameters section, with its description
+        self.assertTrue(schema["properties"]["global"]["description"])
 
     def test_runtime_schema_template(self) -> None:
         template = json.loads(self._run("runtime-schema", "--format", "template"))
 
         self.assertIn("choose_ocr", template)
         self.assertIn("tesseract_ocr", template)
+        self.assertIn("global", template)
 
     def test_unknown_root(self) -> None:
         stderr = io.StringIO()

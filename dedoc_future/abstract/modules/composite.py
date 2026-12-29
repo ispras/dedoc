@@ -91,10 +91,11 @@ class CompositeModule(AbstractModule, metaclass=ABCMeta):
 
     def runtime_schema(self) -> type[ImmutableBaseModel]:
         """
-        Configure optional submodules for the current run - use them or not (default: all enabled).
+        Configure optional submodules for the current run - use them or not (default: all disabled, enable explicitly).
         """
         all_optional_submodules = tuple(spec.module_type.name for spec in self.submodules() if spec.optional)
-        return options_config_schema(type(self), tuple(submodule for submodule in all_optional_submodules if submodule in self.children()))
+        available_submodules = tuple(submodule for submodule in all_optional_submodules if submodule in self.children())
+        return options_config_schema(type(self), available_submodules, default=False)
 
     def materialize(self, deploy_config: DeployConfig, *, strict: bool = False) -> Self:
         enabled: ImmutableBaseModel = getattr(deploy_config, self.name)

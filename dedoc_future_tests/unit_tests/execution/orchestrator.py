@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from multiprocessing import shared_memory
 from unittest import TestCase
 
@@ -179,14 +180,14 @@ class TestOrchestratorInapplicable(TestCase):
 
     def test_choose_of_inapplicable_option_fails(self) -> None:
         doc, _ = file_doc("/tmp/f.pdf")
-        result = run(InapplicableChooseRootModule, doc, params={"type": "skipper"})
+        result = run(InapplicableChooseRootModule, doc, params={"global": {"type": "skipper"}})
 
         self.assertEqual(ProcessingStatus.FAILED, result.status)
         self.assertIn("not applicable", result.error)
 
     def test_choose_of_inapplicable_option_skipped_in_non_strict(self) -> None:
         doc, _ = file_doc("/tmp/f.pdf")
-        result = run(InapplicableChooseRootModule, doc, params={"type": "skipper"}, strict_run=False)
+        result = run(InapplicableChooseRootModule, doc, params={"global": {"type": "skipper"}}, strict_run=False)
 
         self.assertEqual(ProcessingStatus.OK, result.status)
 
@@ -201,7 +202,7 @@ class TestOrchestratorChoose(TestCase):
 
     def test_explicit_option(self) -> None:
         doc, pages = page_doc(file_node("/tmp/f.pdf"), numbers=(0, 1))
-        result = run(ChooseRootModule, doc, params={"type": "marker_b"})
+        result = run(ChooseRootModule, doc, params={"global": {"type": "marker_b"}})
 
         self.assertEqual(ProcessingStatus.OK, result.status)
         self.assertEqual(["b", "b"], texts_of(result.doc))
@@ -277,7 +278,7 @@ class TestOrchestratorModuleParams(TestCase):
         config = SystemConfig.build(registry, RecorderRootModule.name)
 
         with WorkerPools(config.deploy_config, cpu_workers=2) as workers:
-            result = Orchestrator(config, workers).run(doc, {"marker": "custom"})
+            result = Orchestrator(config, workers).run(doc, {"global": {"marker": "custom"}})
 
         self.assertEqual(ProcessingStatus.OK, result.status)
         self.assertEqual(1, len(received))
@@ -445,3 +446,23 @@ class TestOrchestratorBlobLifecycle(TestCase):
         # the checker only passes when the engine released the blob right after the remover removed its node
         self.assertEqual(ProcessingStatus.OK, result.status, result.error)
         self.assertIsNotNone(created_blob_id)
+
+
+class TestOrchestratorSharedBetweenThreads(TestCase):
+    def test_concurrent_runs_on_one_orchestrator(self) -> None:
+        # a single orchestrator shared between threads: each run keeps its own in-flight tasks,
+        # otherwise the second run resets the in-flight map of the first one
+        registry = ModuleRegistry()
+        registry.register(RootModule)
+        config = SystemConfig.build(registry, RootModule.name)
+        docs = [page_doc(file_node("/tmp/f.pdf"), numbers=(0, 1))[0] for _ in range(2)]
+
+        with WorkerPools(config.deploy_config, cpu_workers=2) as workers:
+            orchestrator = Orchestrator(config, workers)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures = [pool.submit(orchestrator.run, doc, {}) for doc in docs]
+                results = [future.result() for future in futures]
+
+        for result in results:
+            self.assertEqual(ProcessingStatus.OK, result.status, result.error)
+            self.assertEqual(["m", "m"], texts_of(result.doc))

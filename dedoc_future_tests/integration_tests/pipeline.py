@@ -38,7 +38,7 @@ class TestPdfPipeline(TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         # the multipage test document is Russian: the OCR language is a runtime parameter
-        cls.result, cls.file_node = run_pipeline(DATA / "pdf_with_text_layer" / "multipage.pdf", params={"language": ["rus"]})
+        cls.result, cls.file_node = run_pipeline(DATA / "pdf_with_text_layer" / "multipage.pdf", params={"global": {"language": ["rus"]}})
 
     def test_status(self) -> None:
         self.assertEqual(ProcessingStatus.OK, self.result.status)
@@ -97,7 +97,7 @@ class TestPdfPipeline(TestCase):
         )
 
     def test_page_range_param(self) -> None:
-        result, file_node = run_pipeline(DATA / "pdf_with_text_layer" / "multipage.pdf", params={"end_page": 3, "language": ["rus"]})
+        result, file_node = run_pipeline(DATA / "pdf_with_text_layer" / "multipage.pdf", params={"global": {"end_page": 3, "language": ["rus"]}})
         self.assertEqual(ProcessingStatus.OK, result.status)
         pages = list(result.doc.get_nodes(PageNode))
         self.assertEqual(3, len(pages))

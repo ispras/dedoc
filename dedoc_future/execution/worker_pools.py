@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import logging
 import os
 import threading
 from concurrent.futures import Executor, Future, ProcessPoolExecutor, ThreadPoolExecutor
+from logging.handlers import QueueHandler, QueueListener
+from multiprocessing import Queue
 from multiprocessing.connection import Connection
 from types import TracebackType
 from typing import TYPE_CHECKING
@@ -19,11 +22,16 @@ if TYPE_CHECKING:
 _proc_initializer: ProcessorInitializer | None = None
 
 
-def _init_process(config: dict, blob_pipe: Connection | None) -> None:
+def _init_process(config: dict, blob_pipe: Connection | None, log_queue: Queue | None, log_level: int) -> None:
     global _proc_initializer
     _proc_initializer = ProcessorInitializer(config)
     # the worker reports the blob handles it transfers to the engine over this pipe (None where there is no transfer)
     blob_ref.set_worker_blob_pipe(blob_pipe)
+    if log_queue is not None:
+        # the worker log records go to the engine over the queue, where the QueueListener writes them out
+        root = logging.getLogger()
+        root.setLevel(log_level)
+        root.addHandler(QueueHandler(log_queue))
 
 
 def _run_in_process(module: TaskModule, data, params):  # noqa
@@ -74,6 +82,7 @@ class WorkerPools:
         TODO: work with GPU
         """
         cpu_workers = cpu_workers or max(1, (os.cpu_count() or 1) - 1)
+        self._cpu_workers = cpu_workers
         config = deploy_config.model_dump()
 
         # on windows the process pool workers report the blob section handles they transfer to the engine over this pipe
@@ -81,15 +90,29 @@ class WorkerPools:
         self._blob_pipe_recv, self._blob_pipe_send = blob_ref.create_blob_report_pipe()
         blob_ref.set_engine_blob_pipe(self._blob_pipe_recv)
 
+        # the process pool workers send their log records over this queue, the listener writes them out with the root handlers
+        root = logging.getLogger()
+        self._log_queue: Queue = Queue()
+        # without the root handlers the worker warnings would be silently dropped (the workers have no lastResort of their own)
+        self._log_listener = QueueListener(self._log_queue, *(root.handlers or [logging.lastResort]))
+        self._log_listener.start()
+
         self._pools: dict[str, Executor] = dict()
         self._pools[self._key(ResourceProfile(resource=Resource.GPU))] = ProcessPoolExecutor(
-            max_workers=gpu_workers, initializer=_init_process, initargs=(config, self._blob_pipe_send)
+            max_workers=gpu_workers, initializer=_init_process, initargs=(config, self._blob_pipe_send, self._log_queue, root.getEffectiveLevel())
         )
         self._pools[self._key(ResourceProfile(concurrency=ExecMode.PROCESS))] = ThreadPoolExecutor(max_workers=cpu_workers)
         self._pools[self._key(ResourceProfile())] = ProcessPoolExecutor(
-            max_workers=cpu_workers, initializer=_init_process, initargs=(config, self._blob_pipe_send)
+            max_workers=cpu_workers, initializer=_init_process, initargs=(config, self._blob_pipe_send, self._log_queue, root.getEffectiveLevel())
         )
         self._thread_initializer = ProcessorInitializer(config)
+
+    @property
+    def cpu_workers(self) -> int:
+        """
+        The number of the CPU pool workers (the process pool and the thread pool share it).
+        """
+        return self._cpu_workers
 
     def pool_for(self, profile: ResourceProfile) -> Executor:
         pool = self._pools[self._key(profile)]
@@ -111,7 +134,11 @@ class WorkerPools:
         for pool in pools:
             pool.shutdown(wait=wait)
 
-        # the workers are gone: the blob handle report pipe is not needed anymore
+        if self._log_listener is not None:
+            self._log_listener.stop()
+            self._log_queue.close()
+            self._log_listener = None
+
         blob_ref.set_engine_blob_pipe(None)
         if self._blob_pipe_recv is not None:
             self._blob_pipe_recv.close()

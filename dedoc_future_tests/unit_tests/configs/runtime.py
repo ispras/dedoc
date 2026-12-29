@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from unittest import TestCase
 
-from pydantic import Field, ValidationError
+from pydantic import ConfigDict, Field, ValidationError
 from tdm import TalismanDocument
 
 from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ResourceProfile
@@ -13,10 +13,15 @@ from dedoc_future.errors.config import ConfigError, RuntimeConfigError
 
 
 class LangConfig(ImmutableBaseModel):
+    # like the real module schemas (options_config_schema), unknown parameters are rejected
+    model_config = ConfigDict(extra="forbid")
+
     language: list[str] = Field(default_factory=lambda: ["eng"])
 
 
 class RangeConfig(ImmutableBaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     end_page: int | None = None
 
 
@@ -86,29 +91,43 @@ class TestRuntimeConfigForModules(TestCase):
         self.assertIs(config_type.model_fields["tesseract_ocr"].annotation, LangConfig)
         self.assertIs(config_type.model_fields["pages_creator"].annotation, RangeConfig)
 
+    def test_global_module_name_reserved(self) -> None:
+        with self.assertRaises(ConfigError):
+            RuntimeConfig.for_modules((_fake_module("global", LangConfig)(),))
+
     def test_from_global(self) -> None:
-        config = _config_type().from_global({"language": ["rus"], "end_page": 5})
+        config = _config_type().from_global({"global": {"language": ["rus"], "end_page": 5}})
 
         self.assertEqual(["rus"], config.tesseract_ocr.language)
         self.assertEqual(["rus"], config.easy_ocr.language)
         self.assertEqual(5, config.pages_creator.end_page)
+        self.assertEqual({"language": ["rus"], "end_page": 5}, config.global_params)  # the global section is kept on the config
 
     def test_from_global_param_goes_to_all_matching_modules(self) -> None:
-        config = _config_type().from_global({"language": ["en"]})
+        config = _config_type().from_global({"global": {"language": ["en"]}})
         self.assertEqual(["en"], config.tesseract_ocr.language)
         self.assertEqual(["en"], config.easy_ocr.language)
 
     def test_from_global_unknown_param(self) -> None:
         with self.assertRaises(RuntimeConfigError):
-            _config_type().from_global({"unknown_param": 1})
+            _config_type().from_global({"global": {"unknown_param": 1}})
 
-    def test_from_global_module_name_rejected(self) -> None:
+    def test_from_global_unknown_section(self) -> None:
         with self.assertRaises(RuntimeConfigError):
-            _config_type().from_global({"tesseract_ocr": {"language": ["eng"]}})
+            _config_type().from_global({"no_such_module": {"language": ["eng"]}})
+
+    def test_from_global_module_section_overrides_global(self) -> None:
+        config = _config_type().from_global({"global": {"language": ["rus"]}, "tesseract_ocr": {"language": ["eng"]}})
+        self.assertEqual(["eng"], config.tesseract_ocr.language)  # the module's own parameter wins
+        self.assertEqual(["rus"], config.easy_ocr.language)  # the global parameter goes to the other module
+
+    def test_from_global_invalid_module_param(self) -> None:
+        with self.assertRaises(RuntimeConfigError):
+            _config_type().from_global({"tesseract_ocr": {"unknown_param": 1}})
 
     def test_from_global_invalid_value(self) -> None:
         with self.assertRaises(RuntimeConfigError):
-            _config_type().from_global({"end_page": "five"})
+            _config_type().from_global({"global": {"end_page": "five"}})
 
     def test_extra_field_rejected(self) -> None:
         with self.assertRaises(ValidationError):

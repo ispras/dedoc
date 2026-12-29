@@ -1,3 +1,4 @@
+import logging
 import shutil
 from collections import defaultdict
 
@@ -12,6 +13,8 @@ from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink
 from dedoc_future.datamodel.nodes.page import PageNode, PageNodeWrapper
 from dedoc_future.datamodel.nodes.pdf_text import PdfTextNode
 from dedoc_future.helpers.page_image import page_image_node
+
+logger = logging.getLogger(__name__)
 
 
 class TesseractOcr(AbstractProcessor[OcrConfig, ImmutableBaseModel]):
@@ -68,6 +71,7 @@ class TesseractOcr(AbstractProcessor[OcrConfig, ImmutableBaseModel]):
             image_node = page_image_node(data, node)
             if image_node is None:
                 continue
+            logger.info(f"TesseractOcr: processing {node.metadata.number} page")
             image = image_node.blob_ref().materialize()
 
             # update the page first: new nodes must reference the updated object,

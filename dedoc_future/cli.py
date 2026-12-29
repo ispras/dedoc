@@ -69,7 +69,7 @@ def _schema_or_template(config_type: type[ImmutableBaseModel], kind: str, root_n
     if kind == deploy_config_type:
         # the declarative config filled with the module defaults
         return config_type.model_validate({"root_module": root_name}).model_dump()
-    return config_type().model_dump()
+    return config_type().model_dump(by_alias=True)  # by alias: the global parameters section is named `global`, as in the from_global input
 
 
 def main(argv: list[str] | None = None) -> int:

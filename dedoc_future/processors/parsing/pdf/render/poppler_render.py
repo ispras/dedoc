@@ -1,3 +1,4 @@
+import logging
 import os
 import shutil
 import tempfile
@@ -14,6 +15,8 @@ from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, 
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink, PageOriginalImageNodeLink
 from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode
+
+logger = logging.getLogger(__name__)
 
 
 class PopplerRender(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
@@ -60,6 +63,7 @@ class PopplerRender(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
         for node in data.get_nodes(PageNode):
             if list(data.related_node_links(node, PageOriginalImageNodeLink)):
                 continue
+            logger.info(f"PdfRender: processing {node.metadata.number} page")
             page_num = node.metadata.number + 1
             # an explicit unique output prefix: the default one is a module-level generator
             # shared between calls, which is not thread-safe (``next()`` races in pdf2image)

@@ -106,7 +106,14 @@ class SystemConfig:
 
     # ---- binding ----
 
-    def bind(self, document: DocumentState, runtime_params: Mapping[str, Any] | RuntimeConfig, *, strict_run: bool = True) -> RuntimePlan:
+    def bind(
+        self,
+        document: DocumentState,
+        runtime_params: Mapping[str, Any] | RuntimeConfig,
+        *,
+        strict_run: bool = True,
+        max_concurrent_sublanes: int | None = None,
+    ) -> RuntimePlan:
         """
         Build the dynamic execution plan for a document run.
 
@@ -114,9 +121,12 @@ class SystemConfig:
         resolved during the run (by the plan, driven by the orchestrator).
 
         :param document: the document being processed.
-        :param runtime_params: a flat dict of global parameters (see :meth:`RuntimeConfig.from_global`) or an instance of the runtime config.
+        :param runtime_params: a two-level dict of runtime parameters (see :meth:`RuntimeConfig.from_global`) or an instance of the runtime config.
         :param strict_run: the run failure policy - a required module that does not resolve for the
             given data aborts the run (``strict_run=True``, the default) or is skipped (``strict_run=False``).
+        :param max_concurrent_sublanes: the maximum number of sublanes processed at the same time
+            (``None`` - no limit); it bounds the memory of the run: the sublanes outside the limit
+            wait for their turn, so their blobs are not created yet.
         """
         if isinstance(runtime_params, Mapping):
             runtime_config = self._runtime_config_type.from_global(runtime_params)
@@ -133,6 +143,7 @@ class SystemConfig:
             skip_subtrees=self._skip_subtrees,
             runtime_config=runtime_config,
             strict_run=strict_run,
+            max_concurrent_sublanes=max_concurrent_sublanes,
         )
 
 

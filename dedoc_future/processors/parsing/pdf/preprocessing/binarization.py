@@ -1,3 +1,5 @@
+import logging
+
 from dedocutils.preprocessing import AdaptiveBinarizer
 from tdm import TalismanDocument
 from typing_extensions import Self
@@ -7,6 +9,8 @@ from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink, Page
 from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode
 from dedoc_future.helpers.page_image import image_node_link, page_image_node
+
+logger = logging.getLogger(__name__)
 
 
 class BinarizerConfig(ImmutableBaseModel):
@@ -69,6 +73,7 @@ class Binarizer(AbstractProcessor[ImmutableBaseModel, BinarizerConfig]):
             work_links = list(doc.related_node_links(node, PageImageNodeLink))
             if not work_links:
                 continue
+            logger.info(f"Binarization: processing {node.metadata.number} page")
 
             binarized_image, _ = self._binarizer.preprocess(image=working.blob_ref().materialize())
             image_node = ImageBlobRefNode.from_image(binarized_image)

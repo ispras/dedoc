@@ -393,7 +393,7 @@ class TestSystemConfigBind(TestCase):
 
     def test_choose_explicit_option(self) -> None:
         config = SystemConfig.build(registry(ChooseRootModule), "choose_root")
-        plan = config.bind(make_state(), {"type": "marker_b"})
+        plan = config.bind(make_state(), {"global": {"type": "marker_b"}})
 
         by_name = {module.name: iid for iid, module in config._modules.items()}
         self.assertIn("marker_a", by_name)
@@ -403,7 +403,7 @@ class TestSystemConfigBind(TestCase):
     def test_choose_invalid_option(self) -> None:
         config = SystemConfig.build(registry(ChooseRootModule), "choose_root")
         with self.assertRaises((RuntimeConfigError, ConfigError)):
-            config.bind(make_state(), {"type": "marker_c"})
+            config.bind(make_state(), {"global": {"type": "marker_c"}})
 
     def test_config_covers_the_whole_graph(self) -> None:
         # no subgraph pruning: the config is static, optional submodules stay in the graph
