@@ -1,6 +1,19 @@
 from dedoc_future.modules.auto_parser import AutoParser
 from dedoc_future.modules.document_parser import DocumentParser
-from dedoc_future.modules.parsing import Binarization, ChooseOcr, DocxModule, EasyOcr, PagesCreator, PagesMerger, PagesSplitter, PdfModule, PdfRender, TesseractOcr
+from dedoc_future.modules.parsing import (
+    Binarization,
+    ChooseOcr,
+    DocxModule,
+    EasyOcr,
+    OrientationClassification,
+    PagesCreator,
+    PagesMerger,
+    PagesSplitter,
+    PdfModule,
+    PdfRender,
+    SkewCorrection,
+    TesseractOcr,
+)
 from dedoc_future.modules.preprocessing import ContentMimeDetector, MetadataExtractor
 from dedoc_future.modules.registry import ModuleRegistry
 
@@ -16,6 +29,8 @@ __all__ = [
     "PagesSplitter",
     "PdfRender",
     "Binarization",
+    "OrientationClassification",
+    "SkewCorrection",
     "ChooseOcr",
     "TesseractOcr",
     "EasyOcr",
@@ -37,6 +52,8 @@ def default_registry() -> ModuleRegistry:
         PagesSplitter,
         PdfRender,
         Binarization,
+        OrientationClassification,
+        SkewCorrection,
         ChooseOcr,
         TesseractOcr,
         EasyOcr,

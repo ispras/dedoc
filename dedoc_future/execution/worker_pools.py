@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 _proc_initializer: ProcessorInitializer | None = None
 
 
+logger = logging.getLogger(__name__)
+
+
 def _init_process(config: dict, blob_pipe: Connection | None, log_queue: Queue | None, log_level: int) -> None:
     global _proc_initializer
     _proc_initializer = ProcessorInitializer(config)
@@ -61,6 +64,7 @@ class ProcessorInitializer:
                 if processor is None:
                     cfg = type(module).deploy_schema().model_validate(self._config.get(module.name, {}))
                     processor = module.processor_type().get(cfg)
+                    logger.info(f"Initialize processor for module {module.name}")
                     self._cache[module.name] = processor
 
         module.set_processor(processor)

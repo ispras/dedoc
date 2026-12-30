@@ -13,11 +13,13 @@ from dedoc_future.modules import (
     DocxModule,
     EasyOcr,
     MetadataExtractor,
+    OrientationClassification,
     PagesCreator,
     PagesMerger,
     PagesSplitter,
     PdfModule,
     PdfRender,
+    SkewCorrection,
     TesseractOcr,
 )
 
@@ -33,6 +35,8 @@ MODULE_TYPES = {
         PagesSplitter,
         PdfRender,
         Binarization,
+        OrientationClassification,
+        SkewCorrection,
         ChooseOcr,
         TesseractOcr,
         EasyOcr,
@@ -62,7 +66,7 @@ class TestDeployConfigGeneration(TestCase):
 
         # a composite with an optional submodule: a generated schema with a bool per optional submodule
         pdf_module_fields = config_type.model_fields["pdf_module"].annotation.model_fields
-        self.assertEqual({"binarization"}, set(pdf_module_fields))
+        self.assertEqual({"binarization", "orientation_classification", "skew_correction"}, set(pdf_module_fields))
         self.assertTrue(pdf_module_fields["binarization"].default)
 
         # auto modules: a generated schema with a bool field per option

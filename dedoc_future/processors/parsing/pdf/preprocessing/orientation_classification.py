@@ -1,3 +1,5 @@
+import logging
+
 from pydantic import Field
 from tdm import TalismanDocument
 from typing_extensions import Self
@@ -8,6 +10,8 @@ from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode, PageNodeWrapper
 from dedoc_future.helpers.artifacts.configuration import ARTIFACTS
 from dedoc_future.helpers.page_image import page_image_node
+
+logger = logging.getLogger(__name__)
 
 
 class OrientationClassifierConfig(ImmutableBaseModel):
@@ -69,6 +73,7 @@ class OrientationClassification(AbstractProcessor[ImmutableBaseModel, Orientatio
             image_node = page_image_node(data, node)
             if image_node is not None:
                 pages_with_image.append((PageNodeWrapper.wrap(node), image_node))
+                logger.info(f"OrientationClassification: processing {node.metadata.number} page")
 
         images = [
             Image.fromarray(cv2.cvtColor(image_node.blob_ref().materialize(), cv2.COLOR_BGR2RGB))
