@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [ future_master ]
+    branches: [ future_master, TALIE-1651_new_interfaces ]  # TODO remove custom branch
 
 jobs:
   lint:

@@ -67,6 +67,7 @@ lint = [
 
 [project.scripts]
 dedoc = "dedoc.main:main"
+dedoc_future = "dedoc_future.cli:main"
 
 [project.urls]
 homepage = "https://github.com/ispras/dedoc"
