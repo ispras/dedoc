@@ -5,7 +5,7 @@ from tdm import TalismanDocument
 from tdm.datamodel.mentions import NodeMention
 
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode
 
 

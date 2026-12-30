@@ -72,7 +72,7 @@ class TesseractOcr(AbstractProcessor[OcrConfig, ImmutableBaseModel]):
             if image_node is None:
                 continue
             logger.info(f"TesseractOcr: processing {node.metadata.number} page")
-            image = image_node.blob_ref().materialize()
+            image = image_node.image
 
             # update the page first: new nodes must reference the updated object,
             # since tdm ``with_nodes`` re-inserts every referenced object into the document

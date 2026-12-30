@@ -6,7 +6,7 @@ from dedoc_future_tests.utils import file_node, page_doc, page_with_image
 
 from dedoc_future.abstract import ImmutableBaseModel
 from dedoc_future.datamodel.node_links.page_image import PageOriginalImageNodeLink
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 from dedoc_future.helpers.page_image import page_image_node
 
 
@@ -31,7 +31,7 @@ class TestPopplerRender(TestCase):
 
         image_nodes = list(result.get_nodes(ImageBlobRefNode))
         self.assertEqual(len(pages), len(image_nodes))
-        self._refs.extend(node.blob_ref() for node in image_nodes)
+        self._refs.extend(node.blob_ref for node in image_nodes)
 
         for page in pages:
             image_node = page_image_node(result, page)
@@ -40,7 +40,7 @@ class TestPopplerRender(TestCase):
             # the image is a structure child of the page
             self.assertEqual(image_node.id, result.child_nodes(page.id)[0].id)
 
-            image = image_node.blob_ref().materialize()
+            image = image_node.blob_ref.materialize()
             self.assertEqual((2339, 1654, 3), image.shape)
             self.assertEqual("uint8", image.dtype.name)
 
@@ -48,7 +48,7 @@ class TestPopplerRender(TestCase):
         file_path = self.data_path / "pdf_with_text_layer" / "multipage.pdf"
         file = file_node(str(file_path))
         doc, page, image_node = page_with_image(file, np.zeros((10, 10, 3), dtype="uint8"))
-        self._refs.append(image_node.blob_ref())
+        self._refs.append(image_node.blob_ref)
 
         self.assertFalse(self.processor.can_process(doc, ImmutableBaseModel()))
         result = self.processor.process(doc, ImmutableBaseModel())

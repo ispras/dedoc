@@ -6,7 +6,7 @@ from typing_extensions import Self
 
 from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ResourceProfile
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink, PageOriginalImageNodeLink
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode
 from dedoc_future.helpers.page_image import image_node_link, page_image_node
 
@@ -75,7 +75,7 @@ class Binarizer(AbstractProcessor[ImmutableBaseModel, BinarizerConfig]):
                 continue
             logger.info(f"Binarization: processing {node.metadata.number} page")
 
-            binarized_image, _ = self._binarizer.preprocess(image=working.blob_ref().materialize())
+            binarized_image, _ = self._binarizer.preprocess(image=working.image)
             image_node = ImageBlobRefNode.from_image(binarized_image)
 
             # replace the working image: the old link is dropped, the old node is removed

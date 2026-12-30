@@ -6,7 +6,7 @@ from typing_extensions import Self
 
 from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, Resource, ResourceProfile
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode, PageNodeWrapper
 from dedoc_future.helpers.artifacts.configuration import ARTIFACTS
 from dedoc_future.helpers.page_image import page_image_node
@@ -76,7 +76,7 @@ class OrientationClassification(AbstractProcessor[ImmutableBaseModel, Orientatio
                 logger.info(f"OrientationClassification: processing {node.metadata.number} page")
 
         images = [
-            Image.fromarray(cv2.cvtColor(image_node.blob_ref().materialize(), cv2.COLOR_BGR2RGB))
+            Image.fromarray(cv2.cvtColor(image_node.image, cv2.COLOR_BGR2RGB))
             for _, image_node in pages_with_image
         ]
         angles = self._classifier.predict(images)

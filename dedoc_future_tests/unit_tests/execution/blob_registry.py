@@ -4,7 +4,7 @@ import numpy as np
 from dedoc_future_tests.utils import new_image_node
 from tdm import DefaultDocumentFactory, TalismanDocument
 
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 from dedoc_future.execution.blob_registry import BlobRegistry
 
 
@@ -37,12 +37,12 @@ class TestBlobRegistry(TestCase):
 
         self.registry.release(doc)  # the task is done with its input
         self.assertEqual(1, self.registry.refcount(node.content))
-        node.blob_ref().materialize()  # still alive: the document references it
+        node.blob_ref.materialize()  # still alive: the document references it
 
         self.registry.drop([node])  # the document does not reference it anymore
         self.assertEqual(0, self.registry.refcount(node.content))
         with self.assertRaises(FileNotFoundError):
-            node.blob_ref().materialize()
+            node.blob_ref.materialize()
 
     def test_acquire_ignores_unregistered(self) -> None:
         # a blob the engine does not own (not introduced by a task result) is left alone
@@ -51,7 +51,7 @@ class TestBlobRegistry(TestCase):
         self.registry.acquire(doc)
         self.registry.release(doc)
         self.assertEqual(0, self.registry.refcount(node.content))
-        node.blob_ref().materialize()  # still alive: the registry never released it
+        node.blob_ref.materialize()  # still alive: the registry never released it
 
     def test_register_known_blob_is_noop(self) -> None:
         # a reference moved between documents (a merge) does not add a new one
@@ -64,11 +64,11 @@ class TestBlobRegistry(TestCase):
         node = self._node(owned=False)
         self.registry.drop([node])
         self.assertEqual(0, self.registry.refcount(node.content))
-        node.blob_ref().materialize()
+        node.blob_ref.materialize()
 
     def test_shutdown_releases_rest(self) -> None:
         node = self._node()
         self.registry.register([node])
         self.registry.shutdown()
         with self.assertRaises(FileNotFoundError):
-            node.blob_ref().materialize()
+            node.blob_ref.materialize()

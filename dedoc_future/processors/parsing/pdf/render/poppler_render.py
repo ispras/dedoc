@@ -13,7 +13,7 @@ from typing_extensions import Self
 
 from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ExecMode, ImmutableBaseModel, Resource, ResourceProfile
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink, PageOriginalImageNodeLink
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode
 
 logger = logging.getLogger(__name__)

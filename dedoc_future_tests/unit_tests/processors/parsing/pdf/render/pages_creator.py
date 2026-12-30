@@ -8,7 +8,7 @@ from tdm import TalismanDocument
 from dedoc_future.configs.pdf_base import PdfBaseConfig
 from dedoc_future.datamodel.node_links.page_image import PageOriginalImageNodeLink
 from dedoc_future.datamodel.nodes.file import FileNode
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode
 from dedoc_future.helpers.page_image import page_image_node
 
@@ -29,7 +29,7 @@ class TestPagesCreator(TestCase):
     def _process(self, file_path: Path, config: PdfBaseConfig, **metadata: str | bool) -> tuple[TalismanDocument, FileNode]:
         doc, file_node = file_doc(str(file_path), **metadata)
         result = self.processor.process(doc, config)
-        self._refs.extend(node.blob_ref() for node in result.get_nodes(ImageBlobRefNode))
+        self._refs.extend(node.blob_ref for node in result.get_nodes(ImageBlobRefNode))
         return result, file_node
 
     def test_pdf(self) -> None:
@@ -86,7 +86,7 @@ class TestPagesCreator(TestCase):
         self.assertIsNotNone(page_image_node(doc, page, PageOriginalImageNodeLink))
         self.assertEqual(image_node.id, doc.child_nodes(page)[0].id)
 
-        image = image_node.blob_ref().materialize()
+        image = image_node.blob_ref.materialize()
         self.assertEqual(cv2.imread(str(file_path)).shape, image.shape)
 
     def test_not_parseable(self) -> None:

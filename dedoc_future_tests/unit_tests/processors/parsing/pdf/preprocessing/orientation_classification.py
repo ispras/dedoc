@@ -36,7 +36,7 @@ class TestOrientationClassification(TestCase):
         # a single real page: the predicted angle must be one of the 4 canonical orientations
         file_path = self.data_path / "01_МФО_Наклон.jpg"
         doc, page, image_node = page_with_image(file_node(str(file_path)), cv2.imread(str(file_path)))
-        self._refs.append(image_node.blob_ref())
+        self._refs.append(image_node.blob_ref)
 
         result = self.processor.process(doc, ImmutableBaseModel())
         # the page image is not touched, only the angle is stored in the markup

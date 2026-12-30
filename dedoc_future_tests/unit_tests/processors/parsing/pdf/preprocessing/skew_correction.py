@@ -9,7 +9,7 @@ from tdm import TalismanDocument
 
 from dedoc_future.abstract.config import ImmutableBaseModel
 from dedoc_future.datamodel.node_links.page_image import PageOriginalImageNodeLink
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode, PageNodeWrapper
 from dedoc_future.helpers.page_image import page_image_node
 
@@ -34,7 +34,7 @@ class TestSkewCorrection(TestCase):
 
         result = self.processor.process(doc, ImmutableBaseModel())
         # the result carries both the surviving original image and the new corrected one
-        self._refs.extend(node.blob_ref() for node in result.get_nodes(ImageBlobRefNode))
+        self._refs.extend(node.blob_ref for node in result.get_nodes(ImageBlobRefNode))
         return result, page
 
     def test_skew_correction(self) -> None:
@@ -52,15 +52,15 @@ class TestSkewCorrection(TestCase):
                 doc, page = self._process(self.data_path / f"short_lines-{i}.png", i)
                 page = doc.id2node[page.id]
                 self.assertEqual(0, PageNodeWrapper.wrap(page).angle)
-                working_image = page_image_node(doc, page).blob_ref().materialize()
-                original_image = page_image_node(doc, page, PageOriginalImageNodeLink).blob_ref().materialize()
+                working_image = page_image_node(doc, page).blob_ref.materialize()
+                original_image = page_image_node(doc, page, PageOriginalImageNodeLink).blob_ref.materialize()
                 self.assertEqual(working_image.shape, original_image.shape)
                 self.assertTrue(np.array_equal(working_image, original_image))
 
     def test_correct_angle(self) -> None:
         doc, page = self._process(self.data_path / "rotated_3.jpg", 0)
-        working_image = page_image_node(doc, page).blob_ref().materialize()
-        original_image = page_image_node(doc, page, PageOriginalImageNodeLink).blob_ref().materialize()
+        working_image = page_image_node(doc, page).blob_ref.materialize()
+        original_image = page_image_node(doc, page, PageOriginalImageNodeLink).blob_ref.materialize()
         text = pytesseract.image_to_string(working_image, lang="rus", config="--psm 3")
         self.assertIn("«Упражнения с решениями»", text)
         text = pytesseract.image_to_string(original_image, lang="rus", config="--psm 3")

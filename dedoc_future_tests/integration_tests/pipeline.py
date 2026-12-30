@@ -13,7 +13,7 @@ from tdm.datamodel.nodes import TextNode
 from dedoc_future.abstract import ProcessingStatus
 from dedoc_future.datamodel.node_links.page_image import PageOriginalImageNodeLink
 from dedoc_future.datamodel.nodes.file import FileNode
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode, PageNodeWrapper
 from dedoc_future.datamodel.nodes.pdf_text import PdfTextNode
 from dedoc_future.execution import Orchestrator, ProcessingResult, WorkerPools

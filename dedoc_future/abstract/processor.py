@@ -94,7 +94,7 @@ class AbstractProcessor(Generic[_Config, _DeployConfig], metaclass=ABCMeta):
         all nodes should be passed in a single``with_nodes`` call, otherwise the update is silently reverted.
 
         Big data (page images) should not be kept in the document: store it in a shared-memory blob
-        (create the node with :meth:`~dedoc_future.datamodel.nodes.image.ImageBlobRefNode.from_image`) and
+        (create the node with :meth:`~dedoc_future.datamodel.nodes.image_blob_ref.ImageBlobRefNode.from_image`) and
         add it to the returned document, so the bytes are not pickled between worker processes.
         The engine frees the blob when the node is removed from the document or at the end of the run.
 

@@ -35,6 +35,11 @@ class ImageBlobRefNode(ImageNode):
             ),
         )
 
+    @property
+    def image(self) -> np.ndarray:
+        return self.blob_ref.materialize()
+
+    @property
     def blob_ref(self) -> BlobRef:
         """The :class:`~dedoc_future.abstract.blob_ref.BlobRef` of the image blob (the shape comes from the metadata)."""
         return BlobRef(blob_id=self.content, shape=(self.metadata.height, self.metadata.width, self.metadata.channels), dtype=self.metadata.dtype)

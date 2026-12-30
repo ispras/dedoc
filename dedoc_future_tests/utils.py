@@ -10,7 +10,7 @@ from dedoc_future.datamodel.metadata.file import FileMetadata
 from dedoc_future.datamodel.metadata.page import PageMetadata
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink, PageOriginalImageNodeLink
 from dedoc_future.datamodel.nodes.file import FileNode
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode
 
 
@@ -37,7 +37,7 @@ def page_doc(file: FileNode, numbers: Sequence[int] = (0,)) -> tuple[TalismanDoc
 def new_image_node(image: np.ndarray) -> tuple[ImageBlobRefNode, BlobRef]:
     """An image node with its shared-memory blob (``image``: a HxWx(3,) uint8 numpy array)."""
     node = ImageBlobRefNode.from_image(image)
-    return node, node.blob_ref()
+    return node, node.blob_ref
 
 
 def page_with_image(file: FileNode, image: np.ndarray, number: int = 0) -> tuple[TalismanDocument, PageNode, ImageBlobRefNode]:
@@ -58,4 +58,4 @@ def page_with_image(file: FileNode, image: np.ndarray, number: int = 0) -> tuple
 
 def release_image_node(image_node: ImageBlobRefNode) -> None:
     """Release the shared-memory blob of an image node (tests cleanup)."""
-    image_node.blob_ref().release()
+    image_node.blob_ref.release()

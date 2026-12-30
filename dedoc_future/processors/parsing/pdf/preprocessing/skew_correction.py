@@ -6,7 +6,7 @@ from typing_extensions import Self
 
 from dedoc_future.abstract import AbstractProcessor, ConfigSpec, ContainerSpec, ImmutableBaseModel, ResourceProfile
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink, PageOriginalImageNodeLink
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode, PageNodeWrapper
 from dedoc_future.helpers.page_image import image_node_link, page_image_node
 
@@ -61,7 +61,7 @@ class SkewCorrection(AbstractProcessor[ImmutableBaseModel, ImmutableBaseModel]):
             page = PageNodeWrapper.wrap(node)
             parameters = {} if page.angle is None else {"orientation_angle": page.angle}
             logger.info(f"SkewCorrection: processing {node.metadata.number} page")
-            rotated_image, angle_dict = self._skew_corrector.preprocess(image=working.blob_ref().materialize(), parameters=parameters)
+            rotated_image, angle_dict = self._skew_corrector.preprocess(image=working.image, parameters=parameters)
             image_node = ImageBlobRefNode.from_image(rotated_image)
 
             updated_page = page.set_angle(angle_dict["rotated_angle"])

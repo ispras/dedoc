@@ -21,7 +21,7 @@ from tdm import TalismanDocument
 from tdm.abstract.datamodel import AbstractNode
 
 from dedoc_future.abstract.blob_ref import BlobId, BlobRef
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 
 
 def _blob_nodes(data: TalismanDocument | tuple[TalismanDocument, ...]) -> Iterator[ImageBlobRefNode]:
@@ -72,7 +72,7 @@ class BlobRegistry:
         """
         for node in nodes:
             if isinstance(node, ImageBlobRefNode) and node.content not in self._refs:
-                ref = node.blob_ref()
+                ref = node.blob_ref
                 self._refs[ref.blob_id] = ref
                 self._counts[ref.blob_id] = 1
 

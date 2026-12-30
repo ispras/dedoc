@@ -12,7 +12,7 @@ from dedoc_future.configs.pdf_base import PdfBaseConfig
 from dedoc_future.datamodel.metadata.page import PageMetadata
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink, PageOriginalImageNodeLink
 from dedoc_future.datamodel.nodes.file import FileNode
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode
 from dedoc_future.errors.config import ConfigError
 from dedoc_future.helpers.formats import PAGE_FORMATS, format_of_node

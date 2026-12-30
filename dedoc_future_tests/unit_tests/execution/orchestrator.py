@@ -24,7 +24,7 @@ from dedoc_future.abstract.blob_ref import BlobRef
 from dedoc_future.abstract.modules import AbstractModule, CompositeModule, ModuleSpec, SimpleModule
 from dedoc_future.datamodel.metadata.page import PageMetadata
 from dedoc_future.datamodel.node_links.page_image import PageImageNodeLink
-from dedoc_future.datamodel.nodes.image import ImageBlobRefNode
+from dedoc_future.datamodel.nodes.image_blob_ref import ImageBlobRefNode
 from dedoc_future.datamodel.nodes.page import PageNode
 from dedoc_future.datamodel.nodes.pdf_text import PdfTextNode
 from dedoc_future.execution import Orchestrator, ProcessingResult, WorkerPools

@@ -29,7 +29,7 @@ class TestTesseractOcr(TestCase):
     def _page_doc(self) -> tuple:
         file_path = self.data_path / "rotated_1.jpg"
         doc, page, image_node = page_with_image(file_node(str(file_path)), cv2.imread(str(file_path)))
-        self._refs.append(image_node.blob_ref())
+        self._refs.append(image_node.blob_ref)
         return doc, page, image_node
 
     def test_can_process(self) -> None:
